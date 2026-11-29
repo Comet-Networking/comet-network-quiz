@@ -20,6 +20,51 @@ const Id = t.String({ minLength: 1, maxLength: 64 });
 const Pong = t.Object({ type: t.Literal('pong'), requestId: Id }, strict);
 const Said = t.Object({ type: t.Literal('said'), text: t.String() }, strict);
 const Choice = t.String({ minLength: 1 });
+const Choices = t.Tuple([Choice, Choice, Choice, Choice]);
+const LeaderboardEntry = t.Object(
+  { name: t.String(), score: t.Integer() },
+  strict,
+);
+const HostState = t.Union([
+  t.Object(
+    {
+      type: t.Literal('host-state'),
+      phase: t.Literal('question'),
+      index: t.Integer(),
+      total: t.Integer(),
+      prompt: t.String(),
+      choices: Choices,
+      endsAt: t.Number(),
+      durationMs: t.Number(),
+      answered: t.Integer(),
+      players: t.Integer(),
+    },
+    strict,
+  ),
+  t.Object(
+    {
+      type: t.Literal('host-state'),
+      phase: t.Literal('reveal'),
+      index: t.Integer(),
+      total: t.Integer(),
+      prompt: t.String(),
+      choices: Choices,
+      correctChoice: t.Integer({ minimum: 0, maximum: 3 }),
+      counts: t.Tuple([t.Integer(), t.Integer(), t.Integer(), t.Integer()]),
+      leaderboard: t.Array(LeaderboardEntry),
+    },
+    strict,
+  ),
+  t.Object(
+    {
+      type: t.Literal('host-state'),
+      phase: t.Literal('finished'),
+      leaderboard: t.Array(LeaderboardEntry),
+    },
+    strict,
+  ),
+]);
+
 const Question = t.Object(
   {
     id: Id,
@@ -108,6 +153,7 @@ function createApi() {
           strict,
         ),
         t.Object({ type: t.Literal('start-game') }, strict),
+        t.Object({ type: t.Literal('end-game') }, strict),
         t.Object(
           {
             type: t.Literal('join'),
@@ -135,6 +181,8 @@ function createApi() {
       response: t.Union([
         Pong,
         Said,
+        HostState,
+        t.Object({ type: t.Literal('game-ended') }, strict),
         t.Object(
           {
             type: t.Literal('lobby-created'),
@@ -245,6 +293,10 @@ function createApi() {
         }
         if (message.type === 'start-game') {
           game.start(socket.id);
+          return;
+        }
+        if (message.type === 'end-game') {
+          game.endGame(socket.id);
           return;
         }
         if (message.type === 'join') {
