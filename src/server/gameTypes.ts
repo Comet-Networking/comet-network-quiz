@@ -11,7 +11,40 @@ export interface HostedQuiz {
   questions: HostedQuestion[];
 }
 
+export interface LeaderboardEntry {
+  name: string;
+  score: number;
+}
+
+// Snapshot of the current round, sent only to the host.
+export type HostStateEvent =
+  | {
+      type: 'host-state';
+      phase: 'question';
+      index: number;
+      total: number;
+      prompt: string;
+      choices: [string, string, string, string];
+      endsAt: number;
+      durationMs: number;
+      answered: number;
+      players: number;
+    }
+  | {
+      type: 'host-state';
+      phase: 'reveal';
+      index: number;
+      total: number;
+      prompt: string;
+      choices: [string, string, string, string];
+      correctChoice: number;
+      counts: [number, number, number, number];
+      leaderboard: LeaderboardEntry[];
+    }
+  | { type: 'host-state'; phase: 'finished'; leaderboard: LeaderboardEntry[] };
 export type GameEvent =
+  | HostStateEvent
+  | { type: 'game-ended' }
   | { type: 'lobby-created'; code: string; quizId?: string; quizTitle?: string }
   | { type: 'lobby-update'; players: string[] }
   | { type: 'game-started' }
