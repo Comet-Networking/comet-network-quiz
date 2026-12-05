@@ -12,6 +12,7 @@ import {
 } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
+import { CopyableText } from '../components/CopyText';
 import { HostDashboard } from '../components/HostDashboard';
 import { Link } from '../components/Link';
 import { isGameEnded, isHostState, type HostState } from '../hostState';
@@ -197,6 +198,9 @@ export function HostPage() {
 
   const hasQuizzes = serverQuizzes.length > 0 || localQuizzes.length > 0;
   const port = location.port ? `:${location.port}` : '';
+  const shareOrigin = addresses[0]
+    ? `${location.protocol}//${addresses[0]}${port}`
+    : location.origin;
 
   return (
     <Stack>
@@ -223,7 +227,6 @@ export function HostPage() {
             </Text>
           )}
           <Button
-            w="fit-content"
             disabled={!connected || !selectedQuiz || code !== null}
             onClick={() => {
               if (!selectedQuiz) return;
@@ -278,6 +281,12 @@ export function HostPage() {
               </Stack>
             ) : (
               <>
+                <Text c="dimmed" mt="xs">
+                  Shareable link
+                </Text>
+                <CopyableText
+                  text={`${shareOrigin}/play?pin=${encodeURIComponent(code)}`}
+                />
                 <Text fw={500} mt="md">
                   Players ({players.length})
                 </Text>
