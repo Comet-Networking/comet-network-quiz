@@ -6,7 +6,23 @@ import { createRoot } from 'react-dom/client';
 
 import { routeTree } from './routeTree.gen';
 
-const router = createRouter({ routeTree });
+const router = createRouter({
+  routeTree,
+  parseSearch: (searchStr) =>
+    Object.fromEntries(new URLSearchParams(searchStr)),
+  stringifySearch: (search) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(search)) {
+      if (typeof value === 'string') {
+        params.set(key, value);
+      } else if (typeof value === 'number' || typeof value === 'boolean') {
+        params.set(key, String(value));
+      }
+    }
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
+  },
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

@@ -100,5 +100,12 @@ export function createGameTransport(): Transport {
         connect();
       }
     },
+    close() {
+      closing = true;
+      finished = false;
+      pending.length = 0;
+      socket?.close();
+      socket = null;
+    },
   };
 }
