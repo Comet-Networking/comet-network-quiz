@@ -1,4 +1,4 @@
-import type { GameEvent, HostedQuiz } from './gameTypes';
+import type { GameEvent, HostedQuiz, LeaderboardEntry } from './gameTypes';
 import {
   addPlayer,
   createLobby,
@@ -243,7 +243,20 @@ export class GameManager {
 
     player.answer = choice;
     player.answeredAt = Date.now() - session.questionStartedAt;
+    this.sendHostQuestion(session);
     this.maybeScheduleEarlyReveal(session);
+  }
+
+  endGame(id: string) {
+    const connection = this.connections.get(id);
+    if (connection?.role !== 'host' || !connection.code) {
+      connection?.send({ type: 'error', message: 'No hosted game to end.' });
+      return;
+    }
+    this.teardownSession(connection.code, 'The host ended the game.');
+    delete connection.code;
+    delete connection.role;
+    connection.send({ type: 'game-ended' });
   }
 
   disconnect(id: string) {
@@ -279,10 +292,46 @@ export class GameManager {
         if (session.timer) clearTimeout(session.timer);
         delete session.timer;
         session.phase = 'finished';
+        this.sendHost(session, {
+          type: 'host-state',
+          phase: 'finished',
+          leaderboard: [],
+        });
       } else {
+        this.sendHostQuestion(session);
         this.maybeScheduleEarlyReveal(session);
       }
     }
+  }
+
+  private sendHost(session: Session, event: GameEvent) {
+    this.connections.get(session.hostId)?.send(event);
+  }
+
+  // Players sorted by score (highest first), ties broken by name.
+  private leaderboard(session: Session): LeaderboardEntry[] {
+    return [...session.players.values()]
+      .map((p) => ({ name: p.name, score: p.score }))
+      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  }
+
+  // Current question plus how many players have answered so far.
+  private sendHostQuestion(session: Session) {
+    const question = session.quiz?.questions[session.questionIndex];
+    if (!session.quiz || !question || session.phase !== 'question') return;
+    const players = [...session.players.values()];
+    this.sendHost(session, {
+      type: 'host-state',
+      phase: 'question',
+      index: session.questionIndex,
+      total: session.quiz.questions.length,
+      prompt: question.prompt,
+      choices: question.choices,
+      endsAt: session.questionStartedAt + this.timings.questionMs,
+      durationMs: this.timings.questionMs,
+      answered: players.filter((p) => p.answer !== null).length,
+      players: players.length,
+    });
   }
 
   private teardownSession(code: string, reason: string) {
@@ -327,7 +376,9 @@ export class GameManager {
   private sendQuestion(session: Session) {
     if (!session.quiz) return;
     const question = session.quiz.questions[session.questionIndex];
-    if (!question) {
+    if (!question || session.players.size === 0) {
+      if (session.timer) clearTimeout(session.timer);
+      delete session.timer;
       session.phase = 'finished';
       const allPlayers = [...session.players.values()];
       for (const player of allPlayers) {
@@ -340,6 +391,11 @@ export class GameManager {
           players: allPlayers.length,
         });
       }
+      this.sendHost(session, {
+        type: 'host-state',
+        phase: 'finished',
+        leaderboard: this.leaderboard(session),
+      });
       return;
     }
 
@@ -363,6 +419,7 @@ export class GameManager {
         durationMs: this.timings.questionMs,
       });
     }
+    this.sendHostQuestion(session);
     session.timer = setTimeout(() => {
       this.reveal(session);
     }, this.timings.questionMs);
@@ -375,7 +432,11 @@ export class GameManager {
     if (session.timer) clearTimeout(session.timer);
     session.phase = 'reveal';
 
+    const counts: [number, number, number, number] = [0, 0, 0, 0];
     for (const player of session.players.values()) {
+      if (player.answer !== null) {
+        counts[player.answer] = (counts[player.answer] ?? 0) + 1;
+      }
       const correct = player.answer === question.correctChoice;
       const elapsed = Math.min(
         this.timings.questionMs,
@@ -394,7 +455,17 @@ export class GameManager {
         score: player.score,
       });
     }
-
+    this.sendHost(session, {
+      type: 'host-state',
+      phase: 'reveal',
+      index: session.questionIndex,
+      total: session.quiz.questions.length,
+      prompt: question.prompt,
+      choices: question.choices,
+      correctChoice: question.correctChoice,
+      counts,
+      leaderboard: this.leaderboard(session),
+    });
     session.questionIndex += 1;
     session.timer = setTimeout(() => {
       this.sendQuestion(session);

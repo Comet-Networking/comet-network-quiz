@@ -12,15 +12,16 @@ import {
 } from '@mantine/core';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
-
+import { CopyableText } from '../components/CopyText';
+import { HostDashboard } from '../components/HostDashboard';
 import { Link } from '../components/Link';
+import { isGameEnded, isHostState, type HostState } from '../hostState';
 import {
   readSavedQuizzes,
   type Quiz,
   type ServerQuizSummary,
 } from '../quizStorage';
 import { useSocket } from '../useSocket';
-import { CopyableText } from '../components/CopyText';
 
 export const Route = createFileRoute('/host')({ component: HostPage });
 
@@ -56,6 +57,8 @@ function isLobbyUpdate(
 
 export function HostPage() {
   const [addresses, setAddresses] = useState<string[]>([]);
+  // Latest round snapshot from the server. null until the game starts.
+  const [hostState, setHostState] = useState<HostState | null>(null);
   const [localQuizzes] = useState<Quiz[]>(readSavedQuizzes);
   const [serverQuizzes, setServerQuizzes] = useState<ServerQuizSummary[]>([]);
   const [loadingQuizzes, setLoadingQuizzes] = useState(true);
@@ -70,7 +73,23 @@ export function HostPage() {
   const [gameStarted, setGameStarted] = useState(false);
   const [hostError, setHostError] = useState('');
 
+  // Every host-state message replaces the old one. The server sends a full
+  // snapshot each time, so the page never has to merge pieces together.
   const { connected, send } = useSocket((msg) => {
+    if (isHostState(msg)) {
+      setHostState(msg);
+      return;
+    }
+    // The server confirmed end-game: go back to the quiz picker.
+    if (isGameEnded(msg)) {
+      setCode(null);
+      setPlayers([]);
+      setLobbyQuizTitle(null);
+      setGameStarted(false);
+      setHostState(null);
+      setHostError('');
+      return;
+    }
     if (isLobbyUpdate(msg)) {
       setPlayers(msg.players);
       return;
@@ -99,6 +118,7 @@ export function HostPage() {
       setCode(msg.code);
       setPlayers([]);
       setGameStarted(false);
+      setHostState(null);
       setHostError('');
       setLobbyQuizTitle(
         'quizTitle' in msg && typeof msg.quizTitle === 'string'
@@ -116,6 +136,7 @@ export function HostPage() {
       setPlayers([]);
       setLobbyQuizTitle(null);
       setGameStarted(false);
+      setHostState(null);
       setHostError('Connection lost. Create a new lobby after reconnecting.');
     }
     wasConnected.current = connected;
@@ -248,39 +269,64 @@ export function HostPage() {
             {lobbyQuizTitle && <Text c="dimmed">Quiz: {lobbyQuizTitle}</Text>}
             <Text c="dimmed">Join code</Text>
             <Title order={1}>{code}</Title>
-            <Text c="dimmed" mt="xs">
-              Shareable link
-            </Text>
-            <CopyableText
-              text={`${shareOrigin}/play?pin=${encodeURIComponent(code)}`}
-            />
-            <Text fw={500} mt="md">
-              Players ({players.length})
-            </Text>
-            {players.length === 0 ? (
-              <Text c="dimmed">Waiting for players…</Text>
+            {/* hostState is null in the lobby and set once the game starts.
+                It decides which screen to show: dashboard or lobby. */}
+            {hostState ? (
+              <Stack mt="md">
+                <HostDashboard
+                  state={hostState}
+                  onEnd={() => {
+                    send({ type: 'end-game' });
+                  }}
+                />
+              </Stack>
             ) : (
-              <List>
-                {players.map((p) => (
-                  <List.Item key={p}>{p}</List.Item>
-                ))}
-              </List>
-            )}
-            {gameStarted ? (
-              <Text c="green" mt="md">
-                Quiz started. Players can now play.
-              </Text>
-            ) : (
-              <Button
-                mt="md"
-                disabled={!connected || players.length === 0}
-                onClick={() => {
-                  setHostError('');
-                  send({ type: 'start-game' });
-                }}
-              >
-                Start quiz
-              </Button>
+              <>
+                <Text c="dimmed" mt="xs">
+                  Shareable link
+                </Text>
+                <CopyableText
+                  text={`${shareOrigin}/play?pin=${encodeURIComponent(code)}`}
+                />
+                <Text fw={500} mt="md">
+                  Players ({players.length})
+                </Text>
+                {players.length === 0 ? (
+                  <Text c="dimmed">Waiting for players…</Text>
+                ) : (
+                  <List>
+                    {players.map((p) => (
+                      <List.Item key={p}>{p}</List.Item>
+                    ))}
+                  </List>
+                )}
+                {gameStarted ? (
+                  <Text c="green" mt="md">
+                    Quiz started. Players can now play.
+                  </Text>
+                ) : (
+                  <Group mt="md">
+                    <Button
+                      disabled={!connected || players.length === 0}
+                      onClick={() => {
+                        setHostError('');
+                        send({ type: 'start-game' });
+                      }}
+                    >
+                      Start quiz
+                    </Button>
+                    <Button
+                      variant="default"
+                      disabled={!connected}
+                      onClick={() => {
+                        send({ type: 'end-game' });
+                      }}
+                    >
+                      End game
+                    </Button>
+                  </Group>
+                )}
+              </>
             )}
           </Stack>
         )}
