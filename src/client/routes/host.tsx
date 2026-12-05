@@ -136,6 +136,7 @@ export function HostPage() {
       setPlayers([]);
       setLobbyQuizTitle(null);
       setGameStarted(false);
+      setHostState(null);
       setHostError('Connection lost. Create a new lobby after reconnecting.');
     }
     wasConnected.current = connected;
@@ -316,6 +317,7 @@ export function HostPage() {
                     </Button>
                     <Button
                       variant="default"
+                      disabled={!connected}
                       onClick={() => {
                         send({ type: 'end-game' });
                       }}

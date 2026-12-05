@@ -376,7 +376,9 @@ export class GameManager {
   private sendQuestion(session: Session) {
     if (!session.quiz) return;
     const question = session.quiz.questions[session.questionIndex];
-    if (!question) {
+    if (!question || session.players.size === 0) {
+      if (session.timer) clearTimeout(session.timer);
+      delete session.timer;
       session.phase = 'finished';
       const allPlayers = [...session.players.values()];
       for (const player of allPlayers) {
