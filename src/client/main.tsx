@@ -1,19 +1,26 @@
 import '@mantine/core/styles.css';
-import { MantineProvider, createTheme, Button } from '@mantine/core';
+import { MantineProvider } from '@mantine/core';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { routeTree } from './routeTree.gen';
 
-const router = createRouter({ routeTree });
-
-// default attributes for mantine elements
-const theme = createTheme({
-  components: {
-    Button: Button.extend({
-      defaultProps: { h: 50, fz: 16 },
-    }),
+const router = createRouter({
+  routeTree,
+  parseSearch: (searchStr) =>
+    Object.fromEntries(new URLSearchParams(searchStr)),
+  stringifySearch: (search) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(search)) {
+      if (typeof value === 'string') {
+        params.set(key, value);
+      } else if (typeof value === 'number' || typeof value === 'boolean') {
+        params.set(key, String(value));
+      }
+    }
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
   },
 });
 
@@ -28,7 +35,7 @@ if (!root) throw new Error('Missing #root mount point');
 
 createRoot(root).render(
   <StrictMode>
-    <MantineProvider theme={theme}>
+    <MantineProvider>
       <RouterProvider router={router} />
     </MantineProvider>
   </StrictMode>,

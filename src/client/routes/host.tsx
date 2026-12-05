@@ -178,9 +178,12 @@ export function HostPage() {
 
   const hasQuizzes = serverQuizzes.length > 0 || localQuizzes.length > 0;
   const port = location.port ? `:${location.port}` : '';
+  const shareOrigin = addresses[0]
+    ? `${location.protocol}//${addresses[0]}${port}`
+    : location.origin;
 
   return (
-    <Stack mt="lg">
+    <Stack>
       <Group justify="space-between">
         <Title order={2}>Host a quiz</Title>
         <Badge color={connected ? 'green' : 'red'}>
@@ -245,9 +248,11 @@ export function HostPage() {
             {lobbyQuizTitle && <Text c="dimmed">Quiz: {lobbyQuizTitle}</Text>}
             <Text c="dimmed">Join code</Text>
             <Title order={1}>{code}</Title>
-            <Text c="dimmed">Sharable link (click to copy)</Text>
+            <Text c="dimmed" mt="xs">
+              Shareable link
+            </Text>
             <CopyableText
-              text={`${location.protocol}//${addresses[0] ?? ''}${port}/play?code=${code}`}
+              text={`${shareOrigin}/play?pin=${encodeURIComponent(code)}`}
             />
             <Text fw={500} mt="md">
               Players ({players.length})

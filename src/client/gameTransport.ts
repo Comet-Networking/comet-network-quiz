@@ -102,6 +102,7 @@ export function createGameTransport(): Transport {
     },
     close() {
       closing = true;
+      finished = false;
       pending.length = 0;
       socket?.close();
       socket = null;

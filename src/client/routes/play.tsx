@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Badge,
   Button,
   Center,
+  Group,
   Loader,
   Paper,
   Progress,
@@ -59,48 +61,93 @@ type QuestionMsg = Extract<ServerMessage, { type: 'question' }>;
 type RevealMsg = Extract<ServerMessage, { type: 'reveal' }>;
 type FinishedMsg = Extract<ServerMessage, { type: 'finished' }>;
 
-//strucutre for data used (different for each screen)
+//structure for data used (different for each screen)
 type View =
-  | { name: 'join'; error?: string | undefined }
-  | { name: 'lobby'; playerName: string }
+  | { name: 'join'; joining?: boolean; error?: string | undefined }
+  | { name: 'lobby'; pin: string; playerName: string }
   | ({ name: 'question'; answer: number | null } & Omit<QuestionMsg, 'type'>)
   | ({ name: 'reveal'; question: PlayerQuestion } & Omit<RevealMsg, 'type'>)
   | ({ name: 'finished' } & Omit<FinishedMsg, 'type'>);
 
 //variables for the choice buttons
 const COLORS = ['red', 'blue', 'yellow', 'green'] as const;
-const SHAPES = ['▲', '◆', '●', '■'] as const;
 
 export const Route = createFileRoute('/play')({
-  validateSearch: (search: Record<string, unknown>): { code?: string } => ({
-    ...(typeof search['code'] === 'string' ? { code: search['code'] } : {}),
-  }),
+  validateSearch: (search: Record<string, unknown>): { pin?: string } =>
+    typeof search['pin'] === 'string' ? { pin: search['pin'] } : {},
   component: PlayRoute,
 });
 
 function PlayRoute() {
+  const { pin } = Route.useSearch();
+  const navigate = Route.useNavigate();
   // useState keeps one transport for the lifetime of the page.
   // Creating it inline would make a new one on every render.
   const [transport] = useState(createGameTransport);
 
-  return <PlayerView transport={transport} />;
+  const clearPinParam = () => {
+    if (pin !== undefined) {
+      void navigate({ search: {}, replace: true }).catch(() => {
+        // Ignore navigation errors when clearing stale query params.
+      });
+    }
+  };
+
+  return (
+    <PlayerView
+      transport={transport}
+      initialPin={pin}
+      onLeave={clearPinParam}
+    />
+  );
 }
 
 //controller function (manages which screen is displayed)
-export function PlayerView({ transport }: { transport: Transport }) {
+export function PlayerView({
+  transport,
+  initialPin,
+  onLeave,
+}: {
+  transport: Transport;
+  initialPin?: string | undefined;
+  onLeave?: () => void;
+}) {
   //stores the data being used for a given screen
   const [view, setView] = useState<View>({ name: 'join' });
+  const [pin, setPin] = useState(initialPin ?? '');
+  const [name, setName] = useState('');
+  const pendingJoinRef = useRef<{ pin: string; name: string } | null>(null);
+  const [prevInitialPin, setPrevInitialPin] = useState(initialPin);
+
+  if (initialPin !== prevInitialPin) {
+    setPrevInitialPin(initialPin);
+    if (initialPin !== undefined) {
+      setPin(initialPin);
+    }
+  }
 
   //register listeners to change the screen based on the server messages
   useEffect(
     () =>
       transport.subscribe((msg) => {
+        const joined = msg.type === 'lobby' ? pendingJoinRef.current : null;
+        if (
+          msg.type === 'lobby' ||
+          msg.type === 'error' ||
+          msg.type === 'question'
+        ) {
+          pendingJoinRef.current = null;
+        }
         setView((prev) => {
           switch (msg.type) {
             case 'lobby':
               return prev.name === 'lobby'
                 ? prev
-                : { name: 'lobby', playerName: '' };
+                : {
+                    name: 'lobby',
+                    pin: joined ? joined.pin.toUpperCase() : '',
+                    playerName: joined?.name ?? '',
+                  };
             case 'error':
               return { name: 'join', error: msg.message };
             case 'question': {
@@ -144,11 +191,14 @@ export function PlayerView({ transport }: { transport: Transport }) {
     [transport],
   );
 
-  //function that runs when the user join a lobby
-  const join = (pin: string, name: string) => {
-    //send a msg to the server and change the screen
-    transport.send({ type: 'join', pin, name });
-    setView({ name: 'lobby', playerName: name });
+  //function that runs when the user joins a lobby
+  const join = (rawPin: string, rawName: string) => {
+    const trimmedPin = rawPin.trim();
+    const trimmedName = rawName.trim();
+    if (!trimmedPin || !trimmedName) return;
+    pendingJoinRef.current = { pin: trimmedPin, name: trimmedName };
+    setView({ name: 'join', joining: true });
+    transport.send({ type: 'join', pin: trimmedPin, name: trimmedName });
   };
 
   //function that runs after the user answers a question (before the timer runs out)
@@ -165,98 +215,151 @@ export function PlayerView({ transport }: { transport: Transport }) {
     setView({ ...view, answer: choice });
   };
 
-  //function to leave the game
+  //function to leave the current lobby or finished game
   const leaveGame = () => {
-    //close the web socket
+    pendingJoinRef.current = null;
     transport.close();
-    //reset the view
+    setPin('');
+    onLeave?.();
     setView({ name: 'join' });
   };
 
   //change the screen based on the view useState
   switch (view.name) {
     case 'join':
-      return <JoinScreen error={view.error} onJoin={join} />;
+      return (
+        <JoinScreen
+          pin={pin}
+          name={name}
+          onPinChange={setPin}
+          onNameChange={setName}
+          joining={Boolean(view.joining)}
+          error={view.error}
+          onJoin={join}
+        />
+      );
     case 'lobby':
-      return <LobbyScreen playerName={view.playerName} />;
+      return (
+        <LobbyScreen
+          pin={view.pin}
+          playerName={view.playerName}
+          onLeave={leaveGame}
+        />
+      );
     case 'question':
       return <QuestionScreen view={view} onAnswer={answer} />;
     case 'reveal':
       return <RevealScreen view={view} />;
     case 'finished':
-      return <FinishedScreen view={view} leaveGame={leaveGame} />;
+      return <FinishedScreen view={view} onLeave={leaveGame} />;
   }
 }
 
 function JoinScreen({
+  pin,
+  name,
+  onPinChange,
+  onNameChange,
+  joining,
   error,
   onJoin,
 }: {
+  pin: string;
+  name: string;
+  onPinChange: (value: string) => void;
+  onNameChange: (value: string) => void;
+  joining: boolean;
   error?: string | undefined;
   onJoin: (pin: string, name: string) => void;
 }) {
-  const { code } = Route.useSearch();
-  const [pin, setPin] = useState(code ?? '');
-  const [name, setName] = useState('');
   const ready = pin.trim().length > 0 && name.trim().length > 0;
 
   return (
-    <Stack gap="md" mt="lg">
-      <Title order={2} ta="center">
-        Join a quiz
-      </Title>
-      <TextInput
-        label="Game PIN"
-        autoCapitalize="characters"
-        size="md"
-        value={pin}
-        onChange={(e) => {
-          setPin(e.currentTarget.value);
-        }}
-        error={error}
-      />
-      <TextInput
-        label="Your name"
-        size="md"
-        maxLength={20}
-        value={name}
-        onChange={(e) => {
-          setName(e.currentTarget.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && ready) {
-            onJoin(pin.trim(), name.trim());
-          }
-        }}
-      />
-      <Button
-        size="lg"
-        disabled={!ready}
-        onClick={() => {
-          onJoin(pin.trim(), name.trim());
-        }}
-      >
-        Join game
-      </Button>
-    </Stack>
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready && !joining) {
+          onJoin(pin, name);
+        }
+      }}
+    >
+      <Stack gap="md">
+        <Title order={2} ta="center">
+          Join a quiz
+        </Title>
+        <TextInput
+          label="Game PIN"
+          autoCapitalize="characters"
+          size="md"
+          value={pin}
+          disabled={joining}
+          onChange={(e) => {
+            onPinChange(e.currentTarget.value);
+          }}
+          error={error}
+        />
+        <TextInput
+          label="Your name"
+          size="md"
+          maxLength={20}
+          value={name}
+          disabled={joining}
+          onChange={(e) => {
+            onNameChange(e.currentTarget.value);
+          }}
+        />
+        <Button
+          type="submit"
+          size="lg"
+          loading={joining}
+          disabled={!ready || joining}
+        >
+          Join game
+        </Button>
+      </Stack>
+    </form>
   );
 }
 
-function LobbyScreen({ playerName }: { playerName: string }) {
+function LobbyScreen({
+  pin,
+  playerName,
+  onLeave,
+}: {
+  pin: string;
+  playerName: string;
+  onLeave: () => void;
+}) {
   return (
-    <Stack align="center" gap="sm" mt="lg">
-      <Loader />
-      <Title order={2}>
-        {playerName ? `You're in, ${playerName}` : "You're in"}
-      </Title>
-      <Text c="dimmed">Waiting for the host to start the game.</Text>
-    </Stack>
+    <Center>
+      <Paper withBorder p="xl" radius="md" w="100%" maw={420}>
+        <Stack align="center" gap="md">
+          <Loader />
+          {pin && (
+            <Badge size="lg" variant="light">
+              PIN: {pin}
+            </Badge>
+          )}
+          <Title order={2} ta="center">
+            {playerName ? `You're in, ${playerName}` : "You're in"}
+          </Title>
+          <Text c="dimmed" ta="center">
+            Waiting for the host to start the game.
+          </Text>
+          <Button variant="default" onClick={onLeave}>
+            Leave lobby
+          </Button>
+        </Stack>
+      </Paper>
+    </Center>
   );
 }
 
 //keep track of the time remaining per question
 function useRemaining(endsAt: number, durationMs: number) {
-  const [remainingMs, setRemainingMs] = useState(durationMs);
+  const [remainingMs, setRemainingMs] = useState(() =>
+    Math.max(0, endsAt - Date.now()),
+  );
 
   useEffect(() => {
     const tick = () => {
@@ -269,9 +372,12 @@ function useRemaining(endsAt: number, durationMs: number) {
     };
   }, [endsAt, durationMs]);
 
+  const pct =
+    durationMs > 0 ? Math.min(100, (remainingMs / durationMs) * 100) : 0;
+
   return {
-    pct: (remainingMs / durationMs) * 100,
-    seconds: remainingMs / 1000,
+    pct,
+    seconds: Math.ceil(remainingMs / 1000),
   };
 }
 
@@ -288,16 +394,20 @@ function QuestionScreen({
   const locked = view.answer !== null || pct <= 0;
 
   return (
-    <Stack h="100%" gap={0} mt="lg">
+    <Stack gap="md">
       <Progress
         value={pct}
         size="md"
         radius="md"
         color={pct > 25 ? 'blue' : 'red'}
       />
-      <Stack flex={1} justify="center" p="md" gap="xs">
-        <Text c="black" ta="center">
-          Time left: {Math.ceil(seconds)}s
+      <Stack justify="center" py="sm" gap="xs">
+        <Text
+          fw={600}
+          ta="center"
+          style={{ fontVariantNumeric: 'tabular-nums' }}
+        >
+          Time left: {seconds}s
         </Text>
         <Text c="dimmed" ta="center" size="sm">
           Question {view.index + 1} of {view.total}
@@ -312,16 +422,15 @@ function QuestionScreen({
         )}
       </Stack>
 
-      <SimpleGrid cols={2} spacing="xs" p="xs">
+      <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
         {view.question.choices.map((choice, i) => {
           const picked = view.answer === i;
           return (
             <Button
               key={i}
-              c="white"
               color={COLORS[i] ?? 'gray'}
               autoContrast
-              mih={120}
+              mih={{ base: 72, xs: 120 }}
               h="auto"
               py="sm"
               radius="md"
@@ -339,7 +448,7 @@ function QuestionScreen({
                 label: {
                   minWidth: 0,
                   whiteSpace: 'normal',
-                  overflowWrap: 'anywhere',
+                  overflowWrap: 'break-word',
                   textAlign: 'left',
                   lineHeight: 1.25,
                   fontSize: 'var(--mantine-font-size-lg)',
@@ -364,15 +473,8 @@ function RevealScreen({ view }: { view: Extract<View, { name: 'reveal' }> }) {
       : 'Incorrect';
 
   return (
-    <Center
-      h="100%"
-      p="md"
-      bg={view.correct ? 'green.7' : 'red.7'}
-      c="white"
-      mt="lg"
-      bdrs="md"
-    >
-      <Stack align="center" gap="md" maw={480}>
+    <Paper p="xl" radius="md" bg={view.correct ? 'green.7' : 'red.7'} c="white">
+      <Stack align="center" gap="md" maw={480} mx="auto">
         <Title order={1}>{headline}</Title>
         {view.correct ? (
           <Text size="xl">+{view.pointsEarned} points</Text>
@@ -381,34 +483,42 @@ function RevealScreen({ view }: { view: Extract<View, { name: 'reveal' }> }) {
             <Text size="sm" c="dimmed">
               Correct answer
             </Text>
-            <Text size="lg" fw={600}>
-              {SHAPES[view.correctChoice]}{' '}
-              {view.question.choices[view.correctChoice]}
-            </Text>
+            <Group gap="xs" wrap="nowrap" mt={4}>
+              <ShapeIcon index={view.correctChoice} size={18} />
+              <Text size="lg" fw={600}>
+                {view.question.choices[view.correctChoice]}
+              </Text>
+            </Group>
           </Paper>
         )}
         <Text>Total score: {view.score}</Text>
       </Stack>
-    </Center>
+    </Paper>
   );
 }
 
 function FinishedScreen({
   view,
-  leaveGame,
+  onLeave,
 }: {
   view: Extract<View, { name: 'finished' }>;
-  leaveGame: () => void;
+  onLeave: () => void;
 }) {
   return (
-    <Stack align="center" gap="xs" mt="lg">
-      <Title order={1}>Game over</Title>
-      <Text size="xl">
-        You finished {ordinal(view.rank)} of {view.players}
-      </Text>
-      <Text c="dimmed">Final score: {view.score}</Text>
-      <Button onClick={leaveGame}>Leave game</Button>
-    </Stack>
+    <Center>
+      <Paper withBorder p="xl" radius="md" w="100%" maw={420}>
+        <Stack align="center" gap="sm">
+          <Title order={1}>Game over</Title>
+          <Text size="xl" ta="center">
+            You finished {ordinal(view.rank)} of {view.players}
+          </Text>
+          <Text c="dimmed">Final score: {view.score}</Text>
+          <Button size="lg" mt="sm" onClick={onLeave}>
+            Join another game
+          </Button>
+        </Stack>
+      </Paper>
+    </Center>
   );
 }
 

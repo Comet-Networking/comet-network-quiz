@@ -1,4 +1,4 @@
-const SIZE = 24;
+const DEFAULT_SIZE = 24;
 
 const shapes = [
   <polygon points="16,3 30,29 2,29" />, // ▲
@@ -7,9 +7,21 @@ const shapes = [
   <rect x="3" y="3" width="26" height="26" />, // ■
 ];
 
-export function ShapeIcon({ index }: { index: number }) {
+export function ShapeIcon({
+  index,
+  size = DEFAULT_SIZE,
+}: {
+  index: number;
+  size?: number;
+}) {
   return (
-    <svg width={SIZE} height={SIZE} viewBox="0 0 32 32" fill="white">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      fill="currentColor"
+      aria-hidden="true"
+    >
       {shapes[index]}
     </svg>
   );

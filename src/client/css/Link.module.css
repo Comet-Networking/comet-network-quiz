@@ -15,11 +15,26 @@
   right: 0;
   bottom: 0;
   height: 2px;
-  background: black;
+  background: var(--mantine-color-text);
   opacity: 0;
+}
+
+.link:hover,
+.link[data-status='active'] {
+  color: var(--mantine-color-text);
 }
 
 .link:hover::after,
 .link[data-status='active']::after {
   opacity: 1;
+}
+
+.mobileLink {
+  color: var(--mantine-color-dimmed);
+  text-decoration: none;
+}
+
+.mobileLink[data-status='active'] {
+  color: var(--mantine-color-text);
+  font-weight: 600;
 }

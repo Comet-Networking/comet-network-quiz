@@ -1,14 +1,22 @@
-import { CopyButton, UnstyledButton, Text } from '@mantine/core';
+import { Badge, CopyButton, Group, Text, UnstyledButton } from '@mantine/core';
 
-export function CopyableText({ text }: { text: string; display?: string }) {
+export function CopyableText({ text }: { text: string }) {
   return (
     <CopyButton value={text} timeout={1500}>
-      {({ copy }) => (
+      {({ copied, copy }) => (
         <UnstyledButton
+          type="button"
           onClick={copy}
           style={{ maxWidth: '100%', textAlign: 'left' }}
         >
-          <Text style={{ overflowWrap: 'anywhere' }}>{text}</Text>
+          <Group gap="xs" wrap="wrap">
+            <Text ff="monospace" size="sm" style={{ overflowWrap: 'anywhere' }}>
+              {text}
+            </Text>
+            <Badge size="sm" variant="light" color={copied ? 'green' : 'gray'}>
+              {copied ? 'Copied' : 'Copy'}
+            </Badge>
+          </Group>
         </UnstyledButton>
       )}
     </CopyButton>
