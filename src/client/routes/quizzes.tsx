@@ -218,6 +218,7 @@ export function QuizzesPage() {
 
   async function editServerQuiz(id: string) {
     if (!adminKey.trim()) {
+      setSaveTarget('server');
       setMessage('Enter your administrator key to edit a server quiz.');
       return;
     }
@@ -246,7 +247,7 @@ export function QuizzesPage() {
 
       setSaveTarget('server');
       setEditingId(id);
-      setQuizId(quiz.id);
+      setQuizId(id);
       setTitle(quiz.title);
       setQuestions(quiz.questions);
       setMessage(`Editing "${quiz.title}".`);
@@ -257,6 +258,7 @@ export function QuizzesPage() {
 
   async function deleteServerQuiz(id: string) {
     if (!adminKey.trim()) {
+      setSaveTarget('server');
       setMessage('Enter your administrator key to delete a server quiz.');
       return;
     }
@@ -279,6 +281,13 @@ export function QuizzesPage() {
         const result = (await response.json()) as { error?: string };
         setMessage(result.error ?? 'Could not delete quiz.');
         return;
+      }
+
+      if (editingId === id) {
+        setEditingId(null);
+        setQuizId('');
+        setTitle('');
+        setQuestions([blankQuestion()]);
       }
 
       const list = await fetchServerQuizzes();
@@ -349,7 +358,7 @@ export function QuizzesPage() {
           <PasswordInput
             label="Administrator key"
             placeholder="Enter your administrator key"
-            description="Required to save quizzes to the server."
+            description="Required to save, edit, or delete quizzes on the server."
             value={adminKey}
             onChange={(event) => {
               setAdminKey(event.currentTarget.value);
