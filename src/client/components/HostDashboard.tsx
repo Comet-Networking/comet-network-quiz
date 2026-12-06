@@ -44,6 +44,11 @@ function Leaderboard({ entries }: { entries: LeaderboardEntry[] }) {
           <Group gap="xs">
             <Text fw={500}>{entry.name}</Text>
             <Text c="dimmed">{entry.score} pts</Text>
+            {entry.streak > 0 && (
+              <Badge size="sm" variant="light">
+                {entry.streak} streak
+              </Badge>
+            )}
           </Group>
         </List.Item>
       ))}

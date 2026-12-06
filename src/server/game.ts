@@ -23,6 +23,7 @@ interface Player {
   score: number;
   answer: number | null;
   answeredAt: number;
+  streak: number;
 }
 
 type Phase = 'lobby' | 'question' | 'reveal' | 'finished';
@@ -31,6 +32,7 @@ interface Session {
   code: string;
   hostId: string;
   quiz?: HostedQuiz;
+  questionMs: number;
   phase: Phase;
   questionIndex: number;
   questionStartedAt: number;
@@ -50,6 +52,25 @@ const DEFAULT_TIMINGS: GameTimings = {
   revealDelayMs: 1_000,
   nextQuestionDelayMs: 2_500,
 };
+
+export interface LobbySettings {
+  questionTimeLimitSeconds?: number | undefined;
+  shuffleQuestions?: boolean | undefined;
+}
+
+function shuffledQuestions(quiz: HostedQuiz): HostedQuiz {
+  const questions = [...quiz.questions];
+  for (let i = questions.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const current = questions[i];
+    const replacement = questions[j];
+    if (current && replacement) {
+      questions[i] = replacement;
+      questions[j] = current;
+    }
+  }
+  return { ...quiz, questions };
+}
 
 function sanitizeQuiz(quiz: HostedQuiz): HostedQuiz | null {
   const id = quiz.id.trim();
@@ -99,7 +120,11 @@ export class GameManager {
     return this.connections.has(id);
   }
 
-  create(id: string, quiz?: HostedQuiz): Lobby | null {
+  create(
+    id: string,
+    quiz?: HostedQuiz,
+    settings: LobbySettings = {},
+  ): Lobby | null {
     const connection = this.connections.get(id);
     const sanitized = quiz ? sanitizeQuiz(quiz) : undefined;
     if (quiz && !sanitized) {
@@ -113,8 +138,18 @@ export class GameManager {
       this.leavePlayer(id, connection);
     }
 
+    const selectedQuiz =
+      sanitized && settings.shuffleQuestions
+        ? shuffledQuestions(sanitized)
+        : sanitized;
+    const questionMs =
+      settings.questionTimeLimitSeconds === undefined
+        ? this.timings.questionMs
+        : settings.questionTimeLimitSeconds * 1000;
     const lobby = createLobby(
-      sanitized ? { id: sanitized.id, title: sanitized.title } : undefined,
+      selectedQuiz
+        ? { id: selectedQuiz.id, title: selectedQuiz.title }
+        : undefined,
     );
     if (connection) {
       connection.code = lobby.code;
@@ -123,7 +158,8 @@ export class GameManager {
     this.sessions.set(lobby.code, {
       code: lobby.code,
       hostId: id,
-      ...(sanitized ? { quiz: sanitized } : {}),
+      ...(selectedQuiz ? { quiz: selectedQuiz } : {}),
+      questionMs,
       phase: 'lobby',
       questionIndex: 0,
       questionStartedAt: 0,
@@ -186,10 +222,11 @@ export class GameManager {
       score: 0,
       answer: null,
       answeredAt: 0,
+      streak: 0,
     };
     session.players.set(id, player);
     connection.send({ type: 'lobby' });
-    this.notifyLobbyUpdate(session, result.lobby);
+    this.notifyLobbyUpdate(session);
   }
 
   start(id: string) {
@@ -221,6 +258,31 @@ export class GameManager {
     this.sendQuestion(session);
   }
 
+  kickPlayer(id: string, playerId: string) {
+    const connection = this.connections.get(id);
+    const session = connection?.code
+      ? this.sessions.get(connection.code)
+      : undefined;
+    const player = session?.players.get(playerId);
+    if (connection?.role !== 'host' || session?.phase !== 'lobby' || !player) {
+      connection?.send({ type: 'error', message: 'Player cannot be removed.' });
+      return;
+    }
+
+    session.players.delete(playerId);
+    const playerConnection = this.connections.get(playerId);
+    if (playerConnection) {
+      delete playerConnection.code;
+      delete playerConnection.role;
+    }
+    player.send({
+      type: 'error',
+      message: 'The host removed you from the lobby.',
+    });
+    const lobby = removePlayer(session.code, player.name);
+    if (lobby) this.notifyLobbyUpdate(session);
+  }
+
   answer(id: string, questionId: string, choice: number) {
     const connection = this.connections.get(id);
     const session = connection?.code
@@ -234,7 +296,7 @@ export class GameManager {
       !question ||
       player.answer !== null ||
       question.id !== questionId ||
-      Date.now() >= session.questionStartedAt + this.timings.questionMs ||
+      Date.now() >= session.questionStartedAt + session.questionMs ||
       choice < 0 ||
       choice > 3
     ) {
@@ -284,7 +346,7 @@ export class GameManager {
     session.players.delete(id);
     const lobby = removePlayer(code, player.name);
     if (lobby) {
-      this.notifyLobbyUpdate(session, lobby);
+      this.notifyLobbyUpdate(session);
     }
 
     if (session.phase === 'question') {
@@ -311,7 +373,7 @@ export class GameManager {
   // Players sorted by score (highest first), ties broken by name.
   private leaderboard(session: Session): LeaderboardEntry[] {
     return [...session.players.values()]
-      .map((p) => ({ name: p.name, score: p.score }))
+      .map((p) => ({ name: p.name, score: p.score, streak: p.streak }))
       .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   }
 
@@ -327,8 +389,8 @@ export class GameManager {
       total: session.quiz.questions.length,
       prompt: question.prompt,
       choices: question.choices,
-      endsAt: session.questionStartedAt + this.timings.questionMs,
-      durationMs: this.timings.questionMs,
+      endsAt: session.questionStartedAt + session.questionMs,
+      durationMs: session.questionMs,
       answered: players.filter((p) => p.answer !== null).length,
       players: players.length,
     });
@@ -353,10 +415,13 @@ export class GameManager {
     deleteLobby(code);
   }
 
-  private notifyLobbyUpdate(session: Session, lobby: Lobby) {
+  private notifyLobbyUpdate(session: Session) {
     this.connections.get(session.hostId)?.send({
       type: 'lobby-update',
-      players: [...lobby.players],
+      players: [...session.players.values()].map(({ id, name }) => ({
+        id,
+        name,
+      })),
     });
   }
 
@@ -402,7 +467,7 @@ export class GameManager {
     session.phase = 'question';
     session.revealScheduled = false;
     session.questionStartedAt = Date.now();
-    const endsAt = session.questionStartedAt + this.timings.questionMs;
+    const endsAt = session.questionStartedAt + session.questionMs;
     for (const player of session.players.values()) {
       player.answer = null;
       player.answeredAt = 0;
@@ -416,13 +481,13 @@ export class GameManager {
           choices: question.choices,
         },
         endsAt,
-        durationMs: this.timings.questionMs,
+        durationMs: session.questionMs,
       });
     }
     this.sendHostQuestion(session);
     session.timer = setTimeout(() => {
       this.reveal(session);
-    }, this.timings.questionMs);
+    }, session.questionMs);
   }
 
   private reveal(session: Session) {
@@ -439,19 +504,25 @@ export class GameManager {
       }
       const correct = player.answer === question.correctChoice;
       const elapsed = Math.min(
-        this.timings.questionMs,
+        session.questionMs,
         Math.max(0, player.answeredAt),
       );
       const pointsEarned = correct
-        ? Math.round(1000 * (1 - (elapsed / this.timings.questionMs) * 0.5))
+        ? Math.round(1000 * (1 - (elapsed / session.questionMs) * 0.5))
         : 0;
-      player.score += pointsEarned;
+      if (correct) player.streak += 1;
+      else player.streak = 0;
+      const streakBonus = correct ? Math.max(0, player.streak - 1) * 100 : 0;
+      const totalPoints = pointsEarned + streakBonus;
+      player.score += totalPoints;
       player.send({
         type: 'reveal',
         correctChoice: question.correctChoice,
         yourChoice: player.answer,
         correct,
         pointsEarned,
+        streak: player.streak,
+        streakBonus,
         score: player.score,
       });
     }

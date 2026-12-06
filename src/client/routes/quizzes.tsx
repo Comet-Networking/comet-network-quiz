@@ -49,6 +49,28 @@ function blankQuestion(): QuizQuestion {
   };
 }
 
+function exportBrowserQuiz(quiz: Quiz) {
+  const filename =
+    quiz.title
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'quiz';
+  const file = new Blob([JSON.stringify(quiz, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${filename}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
+}
+
 export function QuizzesPage() {
   const [saveTarget, setSaveTarget] = useState<SaveTarget>('browser');
   const [quizId, setQuizId] = useState('');
@@ -144,14 +166,26 @@ export function QuizzesPage() {
 
     if (saveTarget === 'browser') {
       const quiz: Quiz = {
-        id: createId(),
+        id: editingId ?? createId(),
         title: trimmedTitle,
         questions: cleanedQuestions,
       };
-      if (!saveBrowserQuizzes((current) => [quiz, ...current])) return;
+      if (
+        !saveBrowserQuizzes((current) =>
+          editingId
+            ? current.map((saved) => (saved.id === editingId ? quiz : saved))
+            : [quiz, ...current],
+        )
+      )
+        return;
       setTitle('');
       setQuestions([blankQuestion()]);
-      setMessage('Quiz saved on this device.');
+      setEditingId(null);
+      setMessage(
+        editingId
+          ? 'Quiz updated on this device.'
+          : 'Quiz saved on this device.',
+      );
       return;
     }
 
@@ -254,6 +288,14 @@ export function QuizzesPage() {
     } catch {
       setMessage('Could not connect to the server.');
     }
+  }
+
+  function editBrowserQuiz(quiz: Quiz) {
+    setSaveTarget('browser');
+    setEditingId(quiz.id);
+    setTitle(quiz.title);
+    setQuestions(quiz.questions);
+    setMessage(`Editing "${quiz.title}".`);
   }
 
   async function deleteServerQuiz(id: string) {
@@ -538,7 +580,7 @@ export function QuizzesPage() {
       ) : (
         savedQuizzes.map((quiz) => (
           <Card key={quiz.id} withBorder>
-            <Group justify="space-between">
+            <Group justify="space-between" align="flex-start">
               <Stack gap={2}>
                 <Text fw={600}>{quiz.title}</Text>
                 <Text size="sm" c="dimmed">
@@ -546,17 +588,42 @@ export function QuizzesPage() {
                   {quiz.questions.length === 1 ? '' : 's'}
                 </Text>
               </Stack>
-              <Button
-                variant="subtle"
-                color="red"
-                onClick={() => {
-                  saveBrowserQuizzes((current) =>
-                    current.filter((saved) => saved.id !== quiz.id),
-                  );
-                }}
-              >
-                Delete
-              </Button>
+              <Group gap="xs">
+                <Button
+                  variant="light"
+                  onClick={() => {
+                    editBrowserQuiz(quiz);
+                  }}
+                >
+                  Edit
+                </Button>
+                <Button
+                  variant="default"
+                  onClick={() => {
+                    exportBrowserQuiz(quiz);
+                  }}
+                >
+                  Export JSON
+                </Button>
+                <Button
+                  variant="subtle"
+                  color="red"
+                  onClick={() => {
+                    const deleted = saveBrowserQuizzes((current) =>
+                      current.filter((saved) => saved.id !== quiz.id),
+                    );
+                    if (!deleted) return;
+                    if (editingId === quiz.id) {
+                      setEditingId(null);
+                      setTitle('');
+                      setQuestions([blankQuestion()]);
+                      setMessage('Quiz deleted from this device.');
+                    }
+                  }}
+                >
+                  Delete
+                </Button>
+              </Group>
             </Group>
           </Card>
         ))

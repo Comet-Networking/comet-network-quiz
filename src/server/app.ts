@@ -23,7 +23,7 @@ const Said = t.Object({ type: t.Literal('said'), text: t.String() }, strict);
 const Choice = t.String({ minLength: 1 });
 const Choices = t.Tuple([Choice, Choice, Choice, Choice]);
 const LeaderboardEntry = t.Object(
-  { name: t.String(), score: t.Integer() },
+  { name: t.String(), score: t.Integer(), streak: t.Integer() },
   strict,
 );
 const HostState = t.Union([
@@ -167,6 +167,22 @@ function createApi() {
             type: t.Literal('create-lobby'),
             quiz: t.Optional(HostedQuiz),
             quizId: t.Optional(Id),
+            questionTimeLimitSeconds: t.Optional(
+              t.Union([
+                t.Literal(10),
+                t.Literal(15),
+                t.Literal(20),
+                t.Literal(30),
+              ]),
+            ),
+            shuffleQuestions: t.Optional(t.Boolean()),
+          },
+          strict,
+        ),
+        t.Object(
+          {
+            type: t.Literal('kick-player'),
+            playerId: Id,
           },
           strict,
         ),
@@ -213,7 +229,10 @@ function createApi() {
         t.Object({ type: t.Literal('lobby') }, strict),
         t.Object({ type: t.Literal('error'), message: t.String() }, strict),
         t.Object(
-          { type: t.Literal('lobby-update'), players: t.Array(t.String()) },
+          {
+            type: t.Literal('lobby-update'),
+            players: t.Array(t.Object({ id: Id, name: t.String() }, strict)),
+          },
           strict,
         ),
         t.Object({ type: t.Literal('game-started') }, strict),
@@ -245,6 +264,8 @@ function createApi() {
             ]),
             correct: t.Boolean(),
             pointsEarned: t.Integer(),
+            streak: t.Integer(),
+            streakBonus: t.Integer(),
             score: t.Integer(),
           },
           strict,
@@ -298,7 +319,10 @@ function createApi() {
             }
             if (!game.isConnected(socket.id)) return;
           }
-          const lobby = game.create(socket.id, quiz);
+          const lobby = game.create(socket.id, quiz, {
+            questionTimeLimitSeconds: message.questionTimeLimitSeconds,
+            shuffleQuestions: message.shuffleQuestions,
+          });
           if (!lobby) return;
           socket.send({
             type: 'lobby-created',
@@ -311,6 +335,10 @@ function createApi() {
         }
         if (message.type === 'start-game') {
           game.start(socket.id);
+          return;
+        }
+        if (message.type === 'kick-player') {
+          game.kickPlayer(socket.id, message.playerId);
           return;
         }
         if (message.type === 'end-game') {
