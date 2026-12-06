@@ -1,56 +1,117 @@
-import { useState } from 'react';
-import { Text, UnstyledButton } from '@mantine/core';
+import { Button, Group, Text } from '@mantine/core';
+import { useEffect, useRef, useState } from 'react';
 
-//function that runs when the copy text is clicked
-async function copyToClipboard(text: string): Promise<void> {
-  //if the window is secured (i.e. if accessed through localhost)
+const COPY_RESET_MS = 1500;
+
+type CopyStatus = 'idle' | 'copied' | 'failed';
+
+function copyWithExecCommand(text: string): boolean {
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.readOnly = true;
+  textarea.setAttribute('aria-hidden', 'true');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '0';
+  textarea.style.left = '0';
+  textarea.style.opacity = '0';
+  textarea.style.pointerEvents = 'none';
+
+  const previousFocus =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+
+  document.body.appendChild(textarea);
+  try {
+    textarea.focus({ preventScroll: true });
+    textarea.select();
+    textarea.setSelectionRange(0, text.length); // iOS Safari
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- no replacement over plain HTTP
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+    previousFocus?.focus({ preventScroll: true });
+  }
+}
+
+async function copyToClipboard(text: string): Promise<boolean> {
   if (window.isSecureContext) {
-    //write to the clipboard and return
-    await navigator.clipboard.writeText(text);
-    return;
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to execCommand when Clipboard API is unavailable or blocked.
+    }
   }
 
-  // Fallback for insecure contexts (http over LAN, etc.)
-  //create a temp text area with the copied text
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
-  document.body.appendChild(ta);
-
-  //select and copy the text
-  ta.select();
-  ta.setSelectionRange(0, text.length); // iOS Safari
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- no replacement over plain HTTP
-  const ok = document.execCommand('copy');
-
-  //delete the text area
-  document.body.removeChild(ta);
-  if (!ok) throw new Error('Copy failed');
+  return copyWithExecCommand(text);
 }
 
 export function CopyableText({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<CopyStatus>('idle');
+  const timeoutRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  const clearResetTimer = () => {
+    if (timeoutRef.current !== null) {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearResetTimer();
+    };
+  }, []);
+
+  const showTimedStatus = (next: Exclude<CopyStatus, 'idle'>) => {
+    if (!mountedRef.current) return;
+    clearResetTimer();
+    setStatus(next);
+    timeoutRef.current = window.setTimeout(() => {
+      timeoutRef.current = null;
+      setStatus('idle');
+    }, COPY_RESET_MS);
+  };
+
+  const handleCopy = () => {
+    copyToClipboard(text)
+      .then((ok) => {
+        showTimedStatus(ok ? 'copied' : 'failed');
+      })
+      .catch(() => {
+        showTimedStatus('failed');
+      });
+  };
+
+  const label =
+    status === 'copied'
+      ? 'Copied'
+      : status === 'failed'
+        ? 'Copy failed'
+        : 'Copy';
+  const color =
+    status === 'copied' ? 'green' : status === 'failed' ? 'red' : 'gray';
 
   return (
-    <UnstyledButton
-      onClick={() => {
-        copyToClipboard(text)
-          .then(() => {
-            setCopied(true);
-            setTimeout(() => {
-              setCopied(false);
-            }, 1500);
-          })
-          .catch((e: unknown) => {
-            console.error('Copy failed', e);
-          });
-      }}
-      style={{ maxWidth: '100%', textAlign: 'left' }}
-    >
-      <Text style={{ overflowWrap: 'anywhere' }}>
-        {copied ? 'Copied!' : text}
+    <Group gap="xs" wrap="wrap" align="center" style={{ maxWidth: '100%' }}>
+      <Text ff="monospace" size="sm" style={{ overflowWrap: 'anywhere' }}>
+        {text}
       </Text>
-    </UnstyledButton>
+      <Button
+        type="button"
+        size="compact-xs"
+        variant="light"
+        color={color}
+        onClick={handleCopy}
+      >
+        {label}
+      </Button>
+    </Group>
   );
 }
