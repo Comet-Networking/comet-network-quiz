@@ -28,7 +28,7 @@ export class QuizError extends Error {
 }
 
 const ajv = new Ajv2020();
-const quizzesDir = new URL('../../quizzes/', import.meta.url);
+const defaultQuizzesDir = new URL('../../quizzes/', import.meta.url);
 const schemaPath = new URL('../../quizzes/quiz.schema.yaml', import.meta.url);
 const schema = Bun.YAML.parse(await Bun.file(schemaPath).text()) as object;
 const validate = ajv.compile<Quiz>(schema);
@@ -42,17 +42,19 @@ export function validateQuiz(quiz: unknown): asserts quiz is Quiz {
   }
 }
 
-function quizPath(id: string): URL {
+function quizPath(id: string, dir: URL = defaultQuizzesDir): URL {
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
     throw new QuizError(400, 'Invalid quiz ID');
   }
-  return new URL(`../../quizzes/${id}.yaml`, import.meta.url);
+  return new URL(`${id}.yaml`, dir);
 }
 
-export async function listQuizzes(): Promise<QuizSummary[]> {
+export async function listQuizzes(
+  dir: URL = defaultQuizzesDir,
+): Promise<QuizSummary[]> {
   let entries: string[];
   try {
-    entries = await readdir(quizzesDir);
+    entries = await readdir(dir);
   } catch {
     return [];
   }
@@ -63,7 +65,7 @@ export async function listQuizzes(): Promise<QuizSummary[]> {
     const id = entry.slice(0, -'.yaml'.length);
     if (!/^[a-zA-Z0-9_-]+$/.test(id)) continue;
     try {
-      const quiz = await loadQuiz(id);
+      const quiz = await loadQuiz(id, dir);
       summaries.push({
         id,
         title: quiz.title,
@@ -77,8 +79,11 @@ export async function listQuizzes(): Promise<QuizSummary[]> {
   return summaries;
 }
 
-export async function loadQuiz(id: string): Promise<Quiz> {
-  const file = Bun.file(quizPath(id));
+export async function loadQuiz(
+  id: string,
+  dir: URL = defaultQuizzesDir,
+): Promise<Quiz> {
+  const file = Bun.file(quizPath(id, dir));
   if (!(await file.exists())) {
     throw new QuizError(404, 'Quiz not found');
   }
@@ -87,9 +92,12 @@ export async function loadQuiz(id: string): Promise<Quiz> {
   return quiz;
 }
 
-export async function saveQuiz(quiz: unknown): Promise<void> {
+export async function saveQuiz(
+  quiz: unknown,
+  dir: URL = defaultQuizzesDir,
+): Promise<void> {
   validateQuiz(quiz);
-  const path = quizPath(quiz.id);
+  const path = quizPath(quiz.id, dir);
   const yaml = Bun.YAML.stringify(quiz, null, 2);
   try {
     await writeFile(path, yaml, { flag: 'wx' });
@@ -101,8 +109,12 @@ export async function saveQuiz(quiz: unknown): Promise<void> {
   }
 }
 
-export async function updateQuiz(id: string, quiz: unknown): Promise<void> {
-  const path = quizPath(id);
+export async function updateQuiz(
+  id: string,
+  quiz: unknown,
+  dir: URL = defaultQuizzesDir,
+): Promise<void> {
+  const path = quizPath(id, dir);
   validateQuiz(quiz);
   if (quiz.id !== id) {
     throw new QuizError(400, 'Quiz ID cannot be changed');
@@ -113,8 +125,11 @@ export async function updateQuiz(id: string, quiz: unknown): Promise<void> {
   await Bun.write(path, Bun.YAML.stringify(quiz, null, 2));
 }
 
-export async function deleteQuiz(id: string): Promise<void> {
-  const path = quizPath(id);
+export async function deleteQuiz(
+  id: string,
+  dir: URL = defaultQuizzesDir,
+): Promise<void> {
+  const path = quizPath(id, dir);
 
   try {
     await unlink(path);

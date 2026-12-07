@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia';
-import { GameManager } from './game';
+import { GameManager, type GameTimings } from './game';
 import { lanAddresses } from './network';
 import {
   deleteQuiz,
@@ -19,7 +19,6 @@ const strict = { additionalProperties: false } as const;
 const Id = t.String({ minLength: 1, maxLength: 64 });
 
 const Pong = t.Object({ type: t.Literal('pong'), requestId: Id }, strict);
-const Said = t.Object({ type: t.Literal('said'), text: t.String() }, strict);
 const Choice = t.String({ minLength: 1 });
 const Choices = t.Tuple([Choice, Choice, Choice, Choice]);
 const LeaderboardEntry = t.Object(
@@ -84,8 +83,14 @@ const HostedQuiz = t.Object(
   strict,
 );
 
-function createApi() {
-  const game = new GameManager();
+export interface AppOptions {
+  timings?: Partial<GameTimings>;
+  quizzesDir?: URL;
+}
+
+function createApi(options: AppOptions = {}) {
+  const game = new GameManager(options.timings);
+  const { quizzesDir } = options;
   return new Elysia()
     .onError(({ error, set }) => {
       if (error instanceof QuizError) {
@@ -96,9 +101,9 @@ function createApi() {
     })
     .get('/health', () => ({ status: 'ok' as const }))
     .get('/info', () => ({ addresses: lanAddresses() }))
-    .get('/quizzes', async () => ({ quizzes: await listQuizzes() }))
+    .get('/quizzes', async () => ({ quizzes: await listQuizzes(quizzesDir) }))
     .get('/quizzes/:id/info', async ({ params }) => {
-      const quiz = await loadQuiz(params.id);
+      const quiz = await loadQuiz(params.id, quizzesDir);
 
       return {
         id: quiz.id,
@@ -112,7 +117,7 @@ function createApi() {
         return { error: 'Not authorized' };
       }
 
-      return await loadQuiz(params.id);
+      return await loadQuiz(params.id, quizzesDir);
     })
     .post(
       '/quizzes',
@@ -122,7 +127,7 @@ function createApi() {
           return { error: 'Not authorized' };
         }
 
-        await saveQuiz(body);
+        await saveQuiz(body, quizzesDir);
         return { success: true };
       },
       {
@@ -137,7 +142,7 @@ function createApi() {
           return { error: 'Not authorized' };
         }
 
-        await updateQuiz(params.id, body);
+        await updateQuiz(params.id, body, quizzesDir);
         return { success: true };
       },
       {
@@ -150,14 +155,8 @@ function createApi() {
         return { error: 'Not authorized' };
       }
 
-      await deleteQuiz(params.id);
+      await deleteQuiz(params.id, quizzesDir);
       return { success: true };
-    })
-    .post('/echo', ({ body }) => ({ message: body.message }), {
-      body: t.Object(
-        { message: t.String({ minLength: 1, maxLength: 200 }) },
-        { additionalProperties: false },
-      ),
     })
     .ws('/ws', {
       body: t.Union([
@@ -188,17 +187,9 @@ function createApi() {
           },
           strict,
         ),
-        t.Object(
-          {
-            type: t.Literal('say'),
-            text: t.String({ minLength: 1, maxLength: 200 }),
-          },
-          strict,
-        ),
       ]),
       response: t.Union([
         Pong,
-        Said,
         HostState,
         t.Object({ type: t.Literal('game-ended') }, strict),
         t.Object(
@@ -262,7 +253,6 @@ function createApi() {
 
       open(socket) {
         game.connect(socket.id, (message) => socket.send(message));
-        socket.subscribe('lobby');
       },
       close(socket) {
         game.disconnect(socket.id);
@@ -283,7 +273,7 @@ function createApi() {
           let quiz = message.quiz;
           if (message.quizId) {
             try {
-              const loaded = await loadQuiz(message.quizId);
+              const loaded = await loadQuiz(message.quizId, quizzesDir);
               quiz = { ...loaded, id: message.quizId };
             } catch (error) {
               if (!game.isConnected(socket.id)) return;
@@ -325,24 +315,15 @@ function createApi() {
           );
           return;
         }
-        if (message.type === 'answer') {
-          game.answer(socket.id, message.questionId, message.choice);
-          return;
-        }
-        const out = {
-          type: 'said' as const,
-          text: message.text,
-        };
-        socket.send(out);
-        socket.publish('lobby', out);
+        game.answer(socket.id, message.questionId, message.choice);
       },
     });
 }
 
 // No listener or game state here: production composes this app and Eden derives its types.
-export function createApp() {
+export function createApp(options?: AppOptions) {
   const app = new Elysia({ websocket: { maxPayloadLength: 1048576 } });
-  return app.group('/api', (api) => api.use(createApi()));
+  return app.group('/api', (api) => api.use(createApi(options)));
 }
 
 export type App = ReturnType<typeof createApp>;

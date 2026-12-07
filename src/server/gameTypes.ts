@@ -71,5 +71,4 @@ export type GameEvent =
       score: number;
     }
   | { type: 'finished'; score: number; rank: number; players: number }
-  | { type: 'said'; text: string }
   | { type: 'pong'; requestId: string };
