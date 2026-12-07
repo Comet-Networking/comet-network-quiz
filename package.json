@@ -24,7 +24,7 @@
   "dependencies": {
     "@elysia/eden": "1.4.10",
     "@elysia/static": "1.4.12",
-    "@mantine/core": "9.8.0",
+    "@mantine/core": "9.9.0",
     "@mantine/hooks": "9.8.0",
     "@tanstack/react-router": "1.170.46",
     "ajv": "^8.20.0",
