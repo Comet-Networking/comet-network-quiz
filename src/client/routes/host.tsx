@@ -15,7 +15,13 @@ import { useEffect, useRef, useState } from 'react';
 import { CopyableText } from '../components/CopyText';
 import { HostDashboard } from '../components/HostDashboard';
 import { Link } from '../components/Link';
-import { isGameEnded, isHostState, type HostState } from '../hostState';
+import {
+  isGameEnded,
+  isHostState,
+  isLoopbackHost,
+  resolveHostShareUrls,
+  type HostState,
+} from '../hostState';
 import {
   readSavedQuizzes,
   type Quiz,
@@ -143,6 +149,7 @@ export function HostPage() {
   }, [connected, code]);
 
   useEffect(() => {
+    if (!isLoopbackHost(location.hostname)) return;
     fetch('/api/info')
       .then((r) => r.json())
       .then((d: { addresses: string[] }) => {
@@ -198,10 +205,7 @@ export function HostPage() {
   ];
 
   const hasQuizzes = serverQuizzes.length > 0 || localQuizzes.length > 0;
-  const port = location.port ? `:${location.port}` : '';
-  const shareOrigin = addresses[0]
-    ? `${location.protocol}//${addresses[0]}${port}`
-    : location.origin;
+  const { shareOrigin, joinUrls } = resolveHostShareUrls(location, addresses);
 
   return (
     <Stack>
@@ -341,12 +345,12 @@ export function HostPage() {
         <Text fw={500} mb="xs">
           Have other devices open one of these:
         </Text>
-        {addresses.length === 0 ? (
+        {joinUrls.length === 0 ? (
           <Text c="dimmed">No LAN address found.</Text>
         ) : (
           <Stack gap={4}>
-            {addresses.map((ip) => (
-              <Code key={ip}>{`${location.protocol}//${ip}${port}/play`}</Code>
+            {joinUrls.map((url) => (
+              <Code key={url}>{url}</Code>
             ))}
           </Stack>
         )}
