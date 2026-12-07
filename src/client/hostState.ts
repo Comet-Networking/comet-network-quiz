@@ -56,3 +56,35 @@ export function isGameEnded(value: unknown): boolean {
     value.type === 'game-ended'
   );
 }
+
+const LOOPBACK_HOSTS = new Set([
+  'localhost',
+  '127.0.0.1',
+  '::1',
+  '[::1]',
+  '0.0.0.0',
+]);
+
+export function isLoopbackHost(hostname: string): boolean {
+  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
+}
+
+export function resolveHostShareUrls(
+  loc: Pick<Location, 'protocol' | 'hostname' | 'port' | 'origin'>,
+  lanAddresses: string[],
+): { shareOrigin: string; joinUrls: string[] } {
+  if (!isLoopbackHost(loc.hostname)) {
+    return {
+      shareOrigin: loc.origin,
+      joinUrls: [`${loc.origin}/play`],
+    };
+  }
+  const port = loc.port ? `:${loc.port}` : '';
+  const shareOrigin = lanAddresses[0]
+    ? `${loc.protocol}//${lanAddresses[0]}${port}`
+    : loc.origin;
+  const joinUrls = lanAddresses.map(
+    (ip) => `${loc.protocol}//${ip}${port}/play`,
+  );
+  return { shareOrigin, joinUrls };
+}

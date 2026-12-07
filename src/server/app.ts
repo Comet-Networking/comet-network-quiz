@@ -19,7 +19,6 @@ const strict = { additionalProperties: false } as const;
 const Id = t.String({ minLength: 1, maxLength: 64 });
 
 const Pong = t.Object({ type: t.Literal('pong'), requestId: Id }, strict);
-const Said = t.Object({ type: t.Literal('said'), text: t.String() }, strict);
 const Choice = t.String({ minLength: 1 });
 const Choices = t.Tuple([Choice, Choice, Choice, Choice]);
 const LeaderboardEntry = t.Object(
@@ -153,12 +152,6 @@ function createApi() {
       await deleteQuiz(params.id);
       return { success: true };
     })
-    .post('/echo', ({ body }) => ({ message: body.message }), {
-      body: t.Object(
-        { message: t.String({ minLength: 1, maxLength: 200 }) },
-        { additionalProperties: false },
-      ),
-    })
     .ws('/ws', {
       body: t.Union([
         t.Object({ type: t.Literal('ping'), requestId: Id }, strict),
@@ -188,17 +181,9 @@ function createApi() {
           },
           strict,
         ),
-        t.Object(
-          {
-            type: t.Literal('say'),
-            text: t.String({ minLength: 1, maxLength: 200 }),
-          },
-          strict,
-        ),
       ]),
       response: t.Union([
         Pong,
-        Said,
         HostState,
         t.Object({ type: t.Literal('game-ended') }, strict),
         t.Object(
@@ -262,7 +247,6 @@ function createApi() {
 
       open(socket) {
         game.connect(socket.id, (message) => socket.send(message));
-        socket.subscribe('lobby');
       },
       close(socket) {
         game.disconnect(socket.id);
@@ -325,16 +309,7 @@ function createApi() {
           );
           return;
         }
-        if (message.type === 'answer') {
-          game.answer(socket.id, message.questionId, message.choice);
-          return;
-        }
-        const out = {
-          type: 'said' as const,
-          text: message.text,
-        };
-        socket.send(out);
-        socket.publish('lobby', out);
+        game.answer(socket.id, message.questionId, message.choice);
       },
     });
 }

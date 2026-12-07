@@ -1,22 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export interface Said {
-  type: 'said';
-  text: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-export function isServerMessage(value: unknown): value is Said {
-  return (
-    isRecord(value) &&
-    value['type'] === 'said' &&
-    typeof value['text'] === 'string'
-  );
-}
-
 export function useSocket(onMessage: (msg: unknown) => void) {
   const wsRef = useRef<WebSocket | null>(null);
 

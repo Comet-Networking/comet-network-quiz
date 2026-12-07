@@ -12,3 +12,5 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: QUIZ_ADMIN_KEY
+        sync: false
