@@ -41,6 +41,8 @@ export type ServerMessage =
       yourChoice: number | null;
       correct: boolean;
       pointsEarned: number;
+      streak: number;
+      streakBonus: number;
       score: number;
     }
   | { type: 'finished'; score: number; rank: number; players: number };
@@ -169,6 +171,8 @@ export function PlayerView({
                 yourChoice,
                 correct,
                 pointsEarned,
+                streak,
+                streakBonus,
                 score,
               } = msg;
               return {
@@ -178,6 +182,8 @@ export function PlayerView({
                 yourChoice,
                 correct,
                 pointsEarned,
+                streak,
+                streakBonus,
                 score,
               };
             }
@@ -477,7 +483,12 @@ function RevealScreen({ view }: { view: Extract<View, { name: 'reveal' }> }) {
       <Stack align="center" gap="md" maw={480} mx="auto">
         <Title order={1}>{headline}</Title>
         {view.correct ? (
-          <Text size="xl">+{view.pointsEarned} points</Text>
+          <Stack align="center" gap={4}>
+            <Text size="xl">+{view.pointsEarned} base points</Text>
+            {view.streakBonus > 0 && (
+              <Text>Streak bonus: +{view.streakBonus} points</Text>
+            )}
+          </Stack>
         ) : (
           <Paper p="md" radius="md" w="100%" c="dark">
             <Text size="sm" c="dimmed">
@@ -491,6 +502,7 @@ function RevealScreen({ view }: { view: Extract<View, { name: 'reveal' }> }) {
             </Group>
           </Paper>
         )}
+        <Text>Correct answer streak: {view.streak}</Text>
         <Text>Total score: {view.score}</Text>
       </Stack>
     </Paper>

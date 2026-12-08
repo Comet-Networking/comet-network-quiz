@@ -1,6 +1,7 @@
 import {
   Badge,
   Button,
+  Checkbox,
   Code,
   Group,
   List,
@@ -49,7 +50,7 @@ function isLobbyCreated(
 
 function isLobbyUpdate(
   value: unknown,
-): value is { type: 'lobby-update'; players: string[] } {
+): value is { type: 'lobby-update'; players: { id: string; name: string }[] } {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -57,7 +58,15 @@ function isLobbyUpdate(
     value.type === 'lobby-update' &&
     'players' in value &&
     Array.isArray(value.players) &&
-    value.players.every((p: unknown) => typeof p === 'string')
+    value.players.every(
+      (p: unknown) =>
+        typeof p === 'object' &&
+        p !== null &&
+        'id' in p &&
+        typeof p.id === 'string' &&
+        'name' in p &&
+        typeof p.name === 'string',
+    )
   );
 }
 
@@ -71,10 +80,14 @@ export function HostPage() {
   const [selectedQuiz, setSelectedQuiz] = useState<string | null>(
     localQuizzes[0] ? `${LOCAL_PREFIX}${localQuizzes[0].id}` : null,
   );
+  const [questionTimeLimitSeconds, setQuestionTimeLimitSeconds] = useState<
+    string | null
+  >('15');
+  const [shuffleQuestions, setShuffleQuestions] = useState(false);
 
   // The join code from the server. null = no lobby created yet.
   const [code, setCode] = useState<string | null>(null);
-  const [players, setPlayers] = useState<string[]>([]);
+  const [players, setPlayers] = useState<{ id: string; name: string }[]>([]);
   const [lobbyQuizTitle, setLobbyQuizTitle] = useState<string | null>(null);
   const [gameStarted, setGameStarted] = useState(false);
   const [hostError, setHostError] = useState('');
@@ -226,6 +239,21 @@ export function HostPage() {
             onChange={setSelectedQuiz}
             disabled={!hasQuizzes || code !== null}
           />
+          <Select
+            label="Question time limit"
+            data={['10', '15', '20', '30']}
+            value={questionTimeLimitSeconds}
+            onChange={setQuestionTimeLimitSeconds}
+            disabled={code !== null}
+          />
+          <Checkbox
+            label="Shuffle questions"
+            checked={shuffleQuestions}
+            onChange={(event) => {
+              setShuffleQuestions(event.currentTarget.checked);
+            }}
+            disabled={code !== null}
+          />
           {!loadingQuizzes && !hasQuizzes && (
             <Text c="dimmed">
               No quizzes found. <Link to="/quizzes">Create one</Link> first.
@@ -238,7 +266,14 @@ export function HostPage() {
               if (selectedQuiz.startsWith(SERVER_PREFIX)) {
                 const quizId = selectedQuiz.slice(SERVER_PREFIX.length);
                 setHostError('');
-                send({ type: 'create-lobby', quizId });
+                send({
+                  type: 'create-lobby',
+                  quizId,
+                  questionTimeLimitSeconds: Number(
+                    questionTimeLimitSeconds ?? '15',
+                  ),
+                  shuffleQuestions,
+                });
                 return;
               }
               const localId = selectedQuiz.slice(LOCAL_PREFIX.length);
@@ -254,7 +289,14 @@ export function HostPage() {
                 );
                 return;
               }
-              const payload = { type: 'create-lobby', quiz };
+              const payload = {
+                type: 'create-lobby',
+                quiz,
+                questionTimeLimitSeconds: Number(
+                  questionTimeLimitSeconds ?? '15',
+                ),
+                shuffleQuestions,
+              };
               if (new Blob([JSON.stringify(payload)]).size > 1_048_576) {
                 setHostError(
                   'This quiz is too large to host (over 1 MB). Remove some questions and try again.',
@@ -299,8 +341,28 @@ export function HostPage() {
                   <Text c="dimmed">Waiting for players…</Text>
                 ) : (
                   <List>
-                    {players.map((p) => (
-                      <List.Item key={p}>{p}</List.Item>
+                    {players.map((player) => (
+                      <List.Item key={player.id}>
+                        <Group justify="space-between" gap="xs">
+                          <Text>{player.name}</Text>
+                          {!gameStarted && (
+                            <Button
+                              size="xs"
+                              variant="subtle"
+                              color="red"
+                              disabled={!connected}
+                              onClick={() => {
+                                send({
+                                  type: 'kick-player',
+                                  playerId: player.id,
+                                });
+                              }}
+                            >
+                              Kick
+                            </Button>
+                          )}
+                        </Group>
+                      </List.Item>
                     ))}
                   </List>
                 )}

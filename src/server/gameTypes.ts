@@ -14,6 +14,7 @@ export interface HostedQuiz {
 export interface LeaderboardEntry {
   name: string;
   score: number;
+  streak: number;
 }
 
 // Snapshot of the current round, sent only to the host.
@@ -46,7 +47,7 @@ export type GameEvent =
   | HostStateEvent
   | { type: 'game-ended' }
   | { type: 'lobby-created'; code: string; quizId?: string; quizTitle?: string }
-  | { type: 'lobby-update'; players: string[] }
+  | { type: 'lobby-update'; players: { id: string; name: string }[] }
   | { type: 'game-started' }
   | { type: 'lobby' }
   | { type: 'error'; message: string }
@@ -68,6 +69,8 @@ export type GameEvent =
       yourChoice: number | null;
       correct: boolean;
       pointsEarned: number;
+      streak: number;
+      streakBonus: number;
       score: number;
     }
   | { type: 'finished'; score: number; rank: number; players: number }

@@ -1,6 +1,7 @@
 export interface LeaderboardEntry {
   name: string;
   score: number;
+  streak: number;
 }
 
 // What the server sends the host during a game (see HostStateEvent on the server).
