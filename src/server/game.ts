@@ -10,12 +10,14 @@ import {
 
 type Send = (message: GameEvent) => void;
 
+// Binds a live WebSocket to at most one active lobby session.
 interface Connection {
   send: Send;
   code?: string;
   role?: 'host' | 'player';
 }
 
+// Per-session player state; `answer` and `answeredAt` (ms since question start) reset each round.
 interface Player {
   id: string;
   name: string;
@@ -28,6 +30,9 @@ interface Player {
 
 type Phase = 'lobby' | 'question' | 'reveal' | 'finished';
 
+// Live state for one hosted game, keyed by lobby code. A single `timer` drives
+// question expiry, early reveal, or next-question advance; `revealScheduled`
+// guards against scheduling duplicate early reveals.
 interface Session {
   code: string;
   hostId: string;
@@ -58,6 +63,7 @@ export interface LobbySettings {
   shuffleQuestions?: boolean | undefined;
 }
 
+// Fisher-Yates shuffle on a copy so the caller's quiz question array is not mutated.
 function shuffledQuestions(quiz: HostedQuiz): HostedQuiz {
   const questions = [...quiz.questions];
   for (let i = questions.length - 1; i > 0; i -= 1) {
@@ -72,6 +78,8 @@ function shuffledQuestions(quiz: HostedQuiz): HostedQuiz {
   return { ...quiz, questions };
 }
 
+// Trims untrusted quiz payloads and rejects blank fields or duplicate question
+// IDs, since answers are matched against the active question by ID.
 function sanitizeQuiz(quiz: HostedQuiz): HostedQuiz | null {
   const id = quiz.id.trim();
   const title = quiz.title.trim();
@@ -103,6 +111,7 @@ function sanitizeQuiz(quiz: HostedQuiz): HostedQuiz | null {
   return { id, title, questions };
 }
 
+// Authoritative state machine for all hosted games (`lobby -> question -> reveal -> finished`).
 export class GameManager {
   private connections = new Map<string, Connection>();
   private sessions = new Map<string, Session>();
@@ -290,6 +299,8 @@ export class GameManager {
       : undefined;
     const player = session?.players.get(id);
     const question = session?.quiz?.questions[session.questionIndex];
+    // Silently ignore late, duplicate, mismatched, or out-of-range answers so
+    // race conditions near the timer boundary do not surface spurious errors.
     if (
       session?.phase !== 'question' ||
       !player ||
@@ -351,6 +362,7 @@ export class GameManager {
 
     if (session.phase === 'question') {
       if (session.players.size === 0) {
+        // End immediately when the last player drops mid-round instead of waiting out the timer.
         if (session.timer) clearTimeout(session.timer);
         delete session.timer;
         session.phase = 'finished';
@@ -407,6 +419,7 @@ export class GameManager {
           delete playerConnection.role;
         }
         if (session.phase !== 'finished') {
+          // Leave finished players on their results screen instead of overwriting it with an error.
           player.send({ type: 'error', message: reason });
         }
       }
@@ -425,6 +438,8 @@ export class GameManager {
     });
   }
 
+  // Once every connected player has answered, shorten the remaining question
+  // timer to a brief grace period before revealing results.
   private maybeScheduleEarlyReveal(session: Session) {
     if (session.phase !== 'question' || session.revealScheduled) return;
     const allAnswered = [...session.players.values()].every(
@@ -447,6 +462,7 @@ export class GameManager {
       session.phase = 'finished';
       const allPlayers = [...session.players.values()];
       for (const player of allPlayers) {
+        // Standard competition ranking (1, 1, 3): tied scores share the same rank.
         const rank =
           1 + allPlayers.filter((other) => other.score > player.score).length;
         player.send({
@@ -503,15 +519,19 @@ export class GameManager {
         counts[player.answer] = (counts[player.answer] ?? 0) + 1;
       }
       const correct = player.answer === question.correctChoice;
+      // Clamp elapsed time in case of clock skew or timer jitter.
       const elapsed = Math.min(
         session.questionMs,
         Math.max(0, player.answeredAt),
       );
+      // Speed-weighted base score: 1000 pts for an instant answer, scaling
+      // linearly down to 500 pts at the deadline; 0 pts if wrong or unanswered.
       const pointsEarned = correct
         ? Math.round(1000 * (1 - (elapsed / session.questionMs) * 0.5))
         : 0;
       if (correct) player.streak += 1;
       else player.streak = 0;
+      // Streak bonus starts on the 2nd consecutive correct answer (+100 per extra).
       const streakBonus = correct ? Math.max(0, player.streak - 1) * 100 : 0;
       const totalPoints = pointsEarned + streakBonus;
       player.score += totalPoints;

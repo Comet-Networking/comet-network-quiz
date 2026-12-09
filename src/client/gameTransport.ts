@@ -9,10 +9,13 @@ function isServerMessage(value: unknown): value is ServerMessage {
   );
 }
 
+// Lazy WebSocket transport for /play. Queues outbound messages until open and
+// surfaces drops as errors instead of reconnecting (the server ends player sessions on close).
 export function createGameTransport(): Transport {
   const listeners = new Set<(message: ServerMessage) => void>();
   const pending: ClientMessage[] = [];
   let socket: WebSocket | null = null;
+  // Suppress "Connection lost" errors during intentional teardown or after game completion.
   let closing = false;
   let finished = false;
 
@@ -28,6 +31,7 @@ export function createGameTransport(): Transport {
     const ws = new WebSocket(`${protocol}://${location.host}/api/ws`);
     socket = ws;
     ws.onopen = () => {
+      // Ignore callbacks from superseded WebSocket instances.
       if (socket !== ws) return;
       while (pending.length > 0 && ws.readyState === WebSocket.OPEN) {
         const message = pending.shift();

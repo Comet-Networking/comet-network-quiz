@@ -4,7 +4,7 @@ export interface LeaderboardEntry {
   streak: number;
 }
 
-// What the server sends the host during a game (see HostStateEvent on the server).
+// Round snapshot sent to the host during an active game (mirrors `HostStateEvent` on the server).
 export type HostState =
   | {
       type: 'host-state';
@@ -70,6 +70,8 @@ export function isLoopbackHost(hostname: string): boolean {
   return LOOPBACK_HOSTS.has(hostname.toLowerCase());
 }
 
+// Substitutes LAN IPv4 addresses when hosted on loopback so other devices can
+// reach the generated `/play` and `?pin=` links.
 export function resolveHostShareUrls(
   loc: Pick<Location, 'protocol' | 'hostname' | 'port' | 'origin'>,
   lanAddresses: string[],

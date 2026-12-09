@@ -5,6 +5,8 @@ const COPY_RESET_MS = 1500;
 
 type CopyStatus = 'idle' | 'copied' | 'failed';
 
+// Fallback for non-secure contexts (such as plain HTTP over a LAN IP) where
+// navigator.clipboard is unavailable. Preserves the caller's active focus.
 function copyWithExecCommand(text: string): boolean {
   const textarea = document.createElement('textarea');
   textarea.value = text;
