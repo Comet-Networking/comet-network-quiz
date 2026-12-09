@@ -7,6 +7,7 @@ export interface Lobby {
 
 const lobbies = new Map<string, Lobby>();
 
+// 4-char code using a 32-char alphabet without look-alikes (0/O, 1/I).
 export function generateCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';

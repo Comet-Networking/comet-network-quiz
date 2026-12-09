@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 
 import { createApp } from './app';
 
-// Serve only compiled UI assets. Never expose the repo or quizzes directory.
+// Serve only built UI assets so source files and server-only quizzes stay private.
 export async function createProductionApp(
   assets = resolve(import.meta.dir, '../../dist/client'),
 ) {
@@ -22,10 +22,11 @@ export async function createProductionApp(
     }),
   );
 
-  // Registered API/asset routes take priority. Bun also uses GET handlers for HEAD.
+  // SPA fallback; registered API/asset routes match first, and Bun reuses GET for HEAD.
   app.get('/*', ({ path, request, set, status }) => {
     const namespace = path.split('/')[1];
-    // Dots (including encoded dots) reserve file-like URLs for real assets.
+    // Return 404 for unknown API paths, file-like URLs (including encoded dots),
+    // and stray WebSocket upgrades instead of serving index.html.
     if (
       namespace === 'api' ||
       namespace === 'assets' ||
@@ -34,6 +35,7 @@ export async function createProductionApp(
     ) {
       return status(404);
     }
+    // Revalidate index.html on each load so deploys pick up new hashed bundles.
     set.headers['cache-control'] = 'no-cache';
     return file(indexPath);
   });

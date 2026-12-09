@@ -17,7 +17,8 @@ export interface LeaderboardEntry {
   streak: number;
 }
 
-// Snapshot of the current round, sent only to the host.
+// Full-state snapshot sent only to the host on phase transitions and answer
+// updates so the host UI can render each message without diffing.
 export type HostStateEvent =
   | {
       type: 'host-state';
@@ -43,6 +44,11 @@ export type HostStateEvent =
       leaderboard: LeaderboardEntry[];
     }
   | { type: 'host-state'; phase: 'finished'; leaderboard: LeaderboardEntry[] };
+
+// Server-to-client WebSocket events over `/api/ws` (JSON discriminated by `type`):
+// host events (`lobby-created`, `lobby-update`, `game-started`, `host-state`, `game-ended`),
+// player events (`lobby`, `question` without `correctChoice`, `reveal`, `finished`),
+// and shared events (`error`, `pong`).
 export type GameEvent =
   | HostStateEvent
   | { type: 'game-ended' }

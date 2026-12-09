@@ -66,6 +66,7 @@ function exportBrowserQuiz(quiz: Quiz) {
   document.body.append(link);
   link.click();
   link.remove();
+  // Defer revocation so the browser has time to initiate the download.
   window.setTimeout(() => {
     URL.revokeObjectURL(url);
   }, 1000);
@@ -80,6 +81,8 @@ export function QuizzesPage() {
   const [saving, setSaving] = useState(false);
   const [questions, setQuestions] = useState<QuizQuestion[]>([blankQuestion()]);
   const [savedQuizzes, setSavedQuizzes] = useState<Quiz[]>(readSavedQuizzes);
+  // Mirror state in a ref so `saveBrowserQuizzes` can write to localStorage
+  // synchronously before committing state, keeping in-memory edits if storage fails.
   const savedQuizzesRef = useRef(savedQuizzes);
   const [serverQuizzes, setServerQuizzes] = useState<ServerQuizSummary[]>([]);
   const [message, setMessage] = useState('');
@@ -156,6 +159,8 @@ export function QuizzesPage() {
           choice.trim(),
         ) as [string, string, string, string];
         return {
+          // Server YAML quizzes use readable sequential IDs (`q1`, `q2`, ...);
+          // browser quizzes keep stable UUIDs across edits.
           id: saveTarget === 'server' ? `q${String(index + 1)}` : question.id,
           prompt: question.prompt.trim(),
           choices: [c0, c1, c2, c3],

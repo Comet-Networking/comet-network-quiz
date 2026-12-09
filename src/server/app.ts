@@ -10,11 +10,14 @@ import {
   updateQuiz,
 } from './quizzes';
 
+// Fail closed: quiz reads with answer keys and all writes stay disabled until
+// QUIZ_ADMIN_KEY is configured on the server.
 function canEditQuiz(request: Request): boolean {
   const key = process.env['QUIZ_ADMIN_KEY'];
   return Boolean(key) && request.headers.get('x-quiz-admin-key') === key;
 }
 
+// Reject unexpected fields on all WebSocket payloads at the protocol boundary.
 const strict = { additionalProperties: false } as const;
 const Id = t.String({ minLength: 1, maxLength: 64 });
 
@@ -125,6 +128,7 @@ function createApi() {
         return { success: true };
       },
       {
+        // Accepted as unknown here; Ajv validates against quiz.schema.yaml in quizzes.ts.
         body: t.Unknown(),
       },
     )
@@ -153,6 +157,8 @@ function createApi() {
       return { success: true };
     })
     .ws('/ws', {
+      // Inbound client -> server JSON frames (discriminated by `type`).
+      // `create-lobby` accepts either a server `quizId` or an inline custom `quiz`, not both.
       body: t.Union([
         t.Object({ type: t.Literal('ping'), requestId: Id }, strict),
         t.Object(
@@ -198,6 +204,7 @@ function createApi() {
           strict,
         ),
       ]),
+      // Outbound server -> client JSON frames (mirrors `GameEvent` in gameTypes.ts).
       response: t.Union([
         Pong,
         HostState,
@@ -291,6 +298,7 @@ function createApi() {
               const loaded = await loadQuiz(message.quizId);
               quiz = { ...loaded, id: message.quizId };
             } catch (error) {
+              // Bail if the socket closed while reading the quiz file from disk.
               if (!game.isConnected(socket.id)) return;
               socket.send({
                 type: 'error',
@@ -342,8 +350,9 @@ function createApi() {
     });
 }
 
-// No listener or game state here: production composes this app and Eden derives its types.
+// Factory with no listener or shared state: production wraps this app and Eden derives types from it.
 export function createApp() {
+  // 1 MiB cap bounds inline browser-saved quizzes sent in `create-lobby` (matched in host.tsx).
   const app = new Elysia({ websocket: { maxPayloadLength: 1048576 } });
   return app.group('/api', (api) => api.use(createApi()));
 }

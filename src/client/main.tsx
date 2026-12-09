@@ -8,6 +8,8 @@ import { routeTree } from './routeTree.gen';
 
 const router = createRouter({
   routeTree,
+  // Use plain URLSearchParams instead of TanStack Router's default JSON query
+  // serialization so shared join links like `/play?pin=ABCD` stay unquoted.
   parseSearch: (searchStr) =>
     Object.fromEntries(new URLSearchParams(searchStr)),
   stringifySearch: (search) => {

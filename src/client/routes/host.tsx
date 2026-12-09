@@ -32,6 +32,8 @@ import { useSocket } from '../useSocket';
 
 export const Route = createFileRoute('/host')({ component: HostPage });
 
+// Namespace prefixes in the quiz <Select> value so server and browser quizzes
+// with identical IDs cannot collide.
 const SERVER_PREFIX = 'server:';
 const LOCAL_PREFIX = 'local:';
 
@@ -72,7 +74,6 @@ function isLobbyUpdate(
 
 export function HostPage() {
   const [addresses, setAddresses] = useState<string[]>([]);
-  // Latest round snapshot from the server. null until the game starts.
   const [hostState, setHostState] = useState<HostState | null>(null);
   const [localQuizzes] = useState<Quiz[]>(readSavedQuizzes);
   const [serverQuizzes, setServerQuizzes] = useState<ServerQuizSummary[]>([]);
@@ -85,7 +86,6 @@ export function HostPage() {
   >('15');
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
 
-  // The join code from the server. null = no lobby created yet.
   const [code, setCode] = useState<string | null>(null);
   const [players, setPlayers] = useState<{ id: string; name: string }[]>([]);
   const [lobbyQuizTitle, setLobbyQuizTitle] = useState<string | null>(null);
@@ -148,6 +148,8 @@ export function HostPage() {
     }
   });
 
+  // The server tears down a host's lobby on disconnect and `useSocket` reconnects
+  // with a fresh socket ID, so reset any pre-disconnect lobby state locally.
   const wasConnected = useRef(false);
   useEffect(() => {
     if (wasConnected.current && !connected && code !== null) {
@@ -279,6 +281,8 @@ export function HostPage() {
               const localId = selectedQuiz.slice(LOCAL_PREFIX.length);
               const quiz = localQuizzes.find((item) => item.id === localId);
               if (!quiz) return;
+              // Mirror server schema limits (src/server/app.ts) before sending so
+              // oversized browser quizzes fail with a clear UI message instead of a WS error.
               if (
                 quiz.id.length > 64 ||
                 quiz.title.length > 100 ||
@@ -297,6 +301,7 @@ export function HostPage() {
                 ),
                 shuffleQuestions,
               };
+              // Match the server's 1 MiB WebSocket maxPayloadLength cap.
               if (new Blob([JSON.stringify(payload)]).size > 1_048_576) {
                 setHostError(
                   'This quiz is too large to host (over 1 MB). Remove some questions and try again.',
@@ -315,8 +320,6 @@ export function HostPage() {
             {lobbyQuizTitle && <Text c="dimmed">Quiz: {lobbyQuizTitle}</Text>}
             <Text c="dimmed">Join code</Text>
             <Title order={1}>{code}</Title>
-            {/* hostState is null in the lobby and set once the game starts.
-                It decides which screen to show: dashboard or lobby. */}
             {hostState ? (
               <Stack mt="md">
                 <HostDashboard

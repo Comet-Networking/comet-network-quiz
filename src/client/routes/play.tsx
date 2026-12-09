@@ -23,7 +23,7 @@ export interface PlayerQuestion {
   choices: [string, string, string, string];
 }
 
-//structure for host to client messages
+// Server-to-player WebSocket messages over `/api/ws` (JSON discriminated by `type`).
 export type ServerMessage =
   | { type: 'lobby' }
   | { type: 'error'; message: string }
@@ -47,23 +47,23 @@ export type ServerMessage =
     }
   | { type: 'finished'; score: number; rank: number; players: number };
 
-//structure for client to host message
+// Player-to-server WebSocket messages over `/api/ws`.
 export type ClientMessage =
   | { type: 'join'; pin: string; name: string }
   | { type: 'answer'; questionId: string; choice: number };
 
+// Transport boundary decoupling `PlayerView` from raw WebSockets for testing.
 export interface Transport {
   send(msg: ClientMessage): void;
   subscribe(listener: (msg: ServerMessage) => void): () => void;
   close(): void;
 }
 
-//structure for different message types (same as server messages, but remove the type field)
 type QuestionMsg = Extract<ServerMessage, { type: 'question' }>;
 type RevealMsg = Extract<ServerMessage, { type: 'reveal' }>;
 type FinishedMsg = Extract<ServerMessage, { type: 'finished' }>;
 
-//structure for data used (different for each screen)
+// Player screen state machine (`join -> lobby -> question -> reveal -> finished`).
 type View =
   | { name: 'join'; joining?: boolean; error?: string | undefined }
   | { name: 'lobby'; pin: string; playerName: string }
@@ -71,7 +71,6 @@ type View =
   | ({ name: 'reveal'; question: PlayerQuestion } & Omit<RevealMsg, 'type'>)
   | ({ name: 'finished' } & Omit<FinishedMsg, 'type'>);
 
-//variables for the choice buttons
 const COLORS = ['red', 'blue', 'yellow', 'green'] as const;
 
 export const Route = createFileRoute('/play')({
@@ -104,7 +103,6 @@ function PlayRoute() {
   );
 }
 
-//controller function (manages which screen is displayed)
 export function PlayerView({
   transport,
   initialPin,
@@ -114,13 +112,14 @@ export function PlayerView({
   initialPin?: string | undefined;
   onLeave?: () => void;
 }) {
-  //stores the data being used for a given screen
   const [view, setView] = useState<View>({ name: 'join' });
   const [pin, setPin] = useState(initialPin ?? '');
   const [name, setName] = useState('');
+  // Remember the submitted PIN and name because the server's `lobby` ack carries no payload.
   const pendingJoinRef = useRef<{ pin: string; name: string } | null>(null);
   const [prevInitialPin, setPrevInitialPin] = useState(initialPin);
 
+  // Sync the PIN input if the user navigates to a new `?pin=` link while mounted.
   if (initialPin !== prevInitialPin) {
     setPrevInitialPin(initialPin);
     if (initialPin !== undefined) {
@@ -128,7 +127,6 @@ export function PlayerView({
     }
   }
 
-  //register listeners to change the screen based on the server messages
   useEffect(
     () =>
       transport.subscribe((msg) => {
@@ -165,6 +163,7 @@ export function PlayerView({
               };
             }
             case 'reveal': {
+              // Ignore out-of-order reveals; we need the active question to display the correct answer text.
               if (prev.name !== 'question') return prev;
               const {
                 correctChoice,
@@ -197,7 +196,6 @@ export function PlayerView({
     [transport],
   );
 
-  //function that runs when the user joins a lobby
   const join = (rawPin: string, rawName: string) => {
     const trimmedPin = rawPin.trim();
     const trimmedName = rawName.trim();
@@ -207,21 +205,19 @@ export function PlayerView({
     transport.send({ type: 'join', pin: trimmedPin, name: trimmedName });
   };
 
-  //function that runs after the user answers a question (before the timer runs out)
   const answer = (choice: number) => {
-    //exit early if the player is not on the question screen or if they already answered
     if (
       view.name !== 'question' ||
       view.answer !== null ||
       Date.now() >= view.endsAt
     )
       return;
-    //send a msg to the server and change the screen
+    // Optimistically lock the choice locally to prevent double-submits; the
+    // server still enforces the authoritative round deadline.
     transport.send({ type: 'answer', questionId: view.question.id, choice });
     setView({ ...view, answer: choice });
   };
 
-  //function to leave the current lobby or finished game
   const leaveGame = () => {
     pendingJoinRef.current = null;
     transport.close();
@@ -230,7 +226,6 @@ export function PlayerView({
     setView({ name: 'join' });
   };
 
-  //change the screen based on the view useState
   switch (view.name) {
     case 'join':
       return (
@@ -361,7 +356,6 @@ function LobbyScreen({
   );
 }
 
-//keep track of the time remaining per question
 function useRemaining(endsAt: number, durationMs: number) {
   const [remainingMs, setRemainingMs] = useState(() =>
     Math.max(0, endsAt - Date.now()),
@@ -394,9 +388,7 @@ function QuestionScreen({
   view: Extract<View, { name: 'question' }>;
   onAnswer: (choice: number) => void;
 }) {
-  //keep track of time remaining
   const { pct, seconds } = useRemaining(view.endsAt, view.durationMs);
-  //variable to stop the player from answering if they already answered or the time is up
   const locked = view.answer !== null || pct <= 0;
 
   return (
@@ -534,7 +526,7 @@ function FinishedScreen({
   );
 }
 
-//used for the position of the player in the results screen
+// Formats a 1-based rank as an English ordinal (handles 11th/12th/13th exceptions).
 function ordinal(n: number) {
   const lastTwo = n % 100;
   if (lastTwo >= 11 && lastTwo <= 13) return `${String(n)}th`;

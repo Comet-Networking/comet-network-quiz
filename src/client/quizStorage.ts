@@ -19,6 +19,8 @@ export interface ServerQuizSummary {
 
 export const STORAGE_KEY = 'comet-network-quiz:custom-quizzes';
 
+// Falls back to `getRandomValues` because `randomUUID` requires a secure context
+// (unavailable over plain HTTP on a LAN IP).
 export function createId(): string {
   if (typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -28,6 +30,7 @@ export function createId(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Validates untrusted quiz objects from localStorage, JSON imports, or API responses.
 export function isQuiz(value: unknown): value is Quiz {
   if (!value || typeof value !== 'object') return false;
   const quiz = value as Record<string, unknown>;

@@ -18,6 +18,7 @@ export interface QuizSummary {
   questionCount: number;
 }
 
+// Carries the HTTP status mapped directly by the API error handler.
 export class QuizError extends Error {
   constructor(
     public status: 400 | 404 | 409,
@@ -42,6 +43,7 @@ export function validateQuiz(quiz: unknown): asserts quiz is Quiz {
   }
 }
 
+// Allowlist ID characters to prevent path traversal when resolving `<id>.yaml`.
 function quizPath(id: string): URL {
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
     throw new QuizError(400, 'Invalid quiz ID');
@@ -70,7 +72,7 @@ export async function listQuizzes(): Promise<QuizSummary[]> {
         questionCount: quiz.questions.length,
       });
     } catch {
-      // Skip unreadable or invalid quiz files.
+      // Skip unreadable or schema-invalid files so one broken quiz does not hide the rest.
     }
   }
   summaries.sort((a, b) => a.title.localeCompare(b.title));
@@ -92,6 +94,7 @@ export async function saveQuiz(quiz: unknown): Promise<void> {
   const path = quizPath(quiz.id);
   const yaml = Bun.YAML.stringify(quiz, null, 2);
   try {
+    // 'wx' fails atomically if the file already exists, avoiding a check-then-write race.
     await writeFile(path, yaml, { flag: 'wx' });
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
@@ -104,6 +107,7 @@ export async function saveQuiz(quiz: unknown): Promise<void> {
 export async function updateQuiz(id: string, quiz: unknown): Promise<void> {
   const path = quizPath(id);
   validateQuiz(quiz);
+  // IDs map directly to filenames, so renaming via PUT is disallowed.
   if (quiz.id !== id) {
     throw new QuizError(400, 'Quiz ID cannot be changed');
   }

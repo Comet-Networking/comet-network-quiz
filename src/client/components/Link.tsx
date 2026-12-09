@@ -15,6 +15,7 @@ const MantineButton = forwardRef<HTMLAnchorElement, MantineButtonProps>(
   (props, ref) => <Button component="a" {...props} ref={ref} />,
 );
 
+// Wrap Mantine primitives with TanStack Router so route props stay type-safe.
 const CreatedRouterAnchor = createLink(MantineAnchor);
 const CreatedRouterButton = createLink(MantineButton);
 
